@@ -20,7 +20,7 @@ export const hero = {
 };
 
 export const stats = [
-  { value: '3', label: 'featured projects' },
+  { value: '5', label: 'projects' },
   { value: '4th', label: 'year BS Information Technology' },
   { value: 'OJT', label: 'open to internship opportunities' },
 ];

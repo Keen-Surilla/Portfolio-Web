@@ -30,7 +30,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const visibleRect = (el) => {
   const r = el.getBoundingClientRect();
-  const ok = r.width && r.height && r.top >= 0 && r.bottom <= window.innerHeight;
+  const ok = r.width && r.height && r.top >= 0 && r.bottom <= window.innerHeight
+    && r.left >= 0 && r.right <= window.innerWidth;
   return ok ? r : null;
 };
 
@@ -51,12 +52,14 @@ const findNavLink = (key) => {
 
 const sendGaze = (detail) => window.dispatchEvent(new CustomEvent('guide-gaze', { detail }));
 
-// The tour is for desktop mice only (not touch screens, small screens or reduced motion).
+// The tour only runs when the window is at least 910px wide (the sidebar is visible there).
+// Below that, no cursor and no "take the tour again" pill. Only the width decides this;
+// it is skipped just for people who have reduced motion turned on.
+const SIDEBAR_QUERY = '(min-width: 910px)';
 const canRunTour = () => {
   if (typeof window === 'undefined') return false;
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const smallOrTouch = window.matchMedia('(max-width: 900px), (hover: none)').matches;
-  return !(reduceMotion || smallOrTouch);
+  return window.matchMedia(SIDEBAR_QUERY).matches && !reduceMotion;
 };
 
 // First visit (or ?guide in the address) starts the tour by itself.
@@ -71,7 +74,7 @@ const readSession = (key) => {
 };
 
 const GuideCursor = ({ page = 'home' }) => {
-  const [canTour] = useState(canRunTour);
+  const [canTour, setCanTour] = useState(canRunTour);
   const [runId, setRunId] = useState(() => (shouldAutoRun(page) ? 1 : 0));
   const [running, setRunning] = useState(runId > 0); // true from the start of a tour until it has faded out
   const [active, setActive] = useState(false);
@@ -83,6 +86,18 @@ const GuideCursor = ({ page = 'home' }) => {
   const pageRef = useRef(page);
 
   useEffect(() => { pageRef.current = page; }, [page]);
+
+  // Resizing across the 900px line shows or hides the sidebar, so the tour follows it.
+  useEffect(() => {
+    const mq = window.matchMedia(SIDEBAR_QUERY);
+    const update = () => setCanTour(canRunTour());
+    if (mq.addEventListener) mq.addEventListener('change', update);
+    else mq.addListener(update);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener('change', update);
+      else mq.removeListener(update);
+    };
+  }, []);
 
   // The tour itself. Runs again whenever runId goes up (the pill adds 1).
   useEffect(() => {
@@ -105,6 +120,7 @@ const GuideCursor = ({ page = 'home' }) => {
     const alive = () => {
       if (cancelled) return false;
       if (pageRef.current !== 'home') { finish(); return false; } // visitor left the home page
+      if (!canRunTour()) { finish(); return false; } // sidebar hidden (window resized)
       return true;
     };
 
@@ -198,7 +214,7 @@ const GuideCursor = ({ page = 'home' }) => {
         </div>
       )}
 
-      {active && (
+      {active && canTour && (
         <div
           ref={cursorRef}
           className={`guide-cursor${leaving ? ' is-leaving' : ''}${flip ? ' flip' : ''}${below ? ' below' : ''}`}
