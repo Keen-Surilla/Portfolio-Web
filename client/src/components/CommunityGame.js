@@ -40,7 +40,7 @@ const num = (v, fallback) => (typeof v === 'number' && Number.isFinite(v) ? v : 
 // Everything that arrives from other visitors is cleaned before it is drawn.
 const safeName = (v) => String(v || '').replace(/[^\p{L}\p{N} _.-]/gu, '').slice(0, 24) || 'guest';
 const safeAvatar = (v) => { const n = parseInt(v, 10); return n >= 0 && n < AVATAR_COUNT ? n : 0; };
-const safeText = (v) => String(v || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, MAX_TEXT);
+const safeText = (v) => String(v || '').replace(/\p{Cc}/gu, '').trim().slice(0, MAX_TEXT);
 
 // Sounds are made with the browser's audio API, so there are no files to load.
 // Browsers only allow audio after a click or key press, so it starts on the first key.
