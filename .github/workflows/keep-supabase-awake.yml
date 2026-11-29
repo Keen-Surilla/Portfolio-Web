@@ -12,8 +12,8 @@ jobs:
     steps:
       - name: Read one row from the database
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_URL: ${{ secrets.REACT_APP_CHAT_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.REACT_APP_CHAT_SUPABASE_ANON_KEY }}
         run: |
           curl --fail --silent --show-error \
             "$SUPABASE_URL/rest/v1/chat_stats?select=total&id=eq.1" \
