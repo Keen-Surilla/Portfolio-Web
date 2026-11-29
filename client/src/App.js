@@ -8,6 +8,7 @@ import Certificates from './components/Certificates';
 import CertificatesPage from './components/CertificatesPage';
 import Footer from './components/Footer';
 import GuideCursor from './components/GuideCursor';
+import GithubGraph from './components/GithubGraph';
 
 // "#/projects" and "#/certificates" show their own full pages; every other hash shows the home page.
 const getPage = () => {
@@ -62,6 +63,7 @@ function App() {
               <Projects />
               <Stack />
               <Certificates />
+              <GithubGraph />
             </>
           )}
           <Footer />
