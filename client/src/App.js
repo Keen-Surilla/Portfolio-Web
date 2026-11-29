@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Sidebar from './components/Sidebar';
 import Hero from './components/Hero';
 import Projects from './components/Projects';
@@ -9,6 +9,7 @@ import CertificatesPage from './components/CertificatesPage';
 import Footer from './components/Footer';
 import GuideCursor from './components/GuideCursor';
 import GithubGraph from './components/GithubGraph';
+import CommunityChat from './components/CommunityChat';
 
 // "#/projects" and "#/certificates" show their own full pages; every other hash shows the home page.
 const getPage = () => {
@@ -20,6 +21,9 @@ const getPage = () => {
 
 function App() {
   const [page, setPage] = useState(getPage);
+  const [chatOpen, setChatOpen] = useState(false);
+  const openChat = useCallback(() => setChatOpen(true), []);
+  const closeChat = useCallback(() => setChatOpen(false), []);
   const firstRun = useRef(true);
 
   useEffect(() => {
@@ -52,7 +56,7 @@ function App() {
 
   return (
     <>
-      <Sidebar page={page} />
+      <Sidebar page={page} onOpenChat={openChat} />
       <main className="main">
         <div className="main-inner">
           {page === 'projects' && <ProjectsPage />}
@@ -70,6 +74,7 @@ function App() {
         </div>
       </main>
       <GuideCursor page={page} />
+      <CommunityChat open={chatOpen} onClose={closeChat} />
     </>
   );
 }

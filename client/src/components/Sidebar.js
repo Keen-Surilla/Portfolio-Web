@@ -4,6 +4,9 @@ import './Sidebar.css';
 import useTheme from '../hooks/useTheme';
 import { emailProps } from '../utils/email';
 import { profile, nav } from '../data/content';
+import { chatClient } from '../utils/communitySupabase';
+import { Avatar, AVATAR_COUNT } from './avatars';
+import { isMuted, setMuted, onMutedChange, startUiSounds } from '../utils/sound';
 
 const icons = {
   system: (
@@ -19,6 +22,71 @@ const icons = {
     </>
   ),
   dark: <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />,
+  soundOn: (
+    <>
+      <path d="M11 5 6 9H3v6h3l5 4z" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+    </>
+  ),
+  soundOff: (
+    <>
+      <path d="M11 5 6 9H3v6h3l5 4z" />
+      <path d="m16 9 5 6M21 9l-5 6" />
+    </>
+  ),
+};
+
+const AVATAR_KEY = 'community-chat-avatar';
+const NAME_KEY = 'community-chat-name';
+const VIEWER_KEY = 'community-viewer-avatar';
+// The same avatar the chat and the game use for this browser.
+const myAvatar = () => {
+  try {
+    const n = parseInt(localStorage.getItem(AVATAR_KEY), 10);
+    if (n >= 0 && n < AVATAR_COUNT) return n;      // picked in the chat
+    if (localStorage.getItem(NAME_KEY)) return 0;  // has a name but no saved look: the chat shows avatar 0
+    // Never chatted: a random look, remembered so it doesn't change on every visit
+    let v = parseInt(localStorage.getItem(VIEWER_KEY), 10);
+    if (!(v >= 0 && v < AVATAR_COUNT)) {
+      v = Math.floor(Math.random() * AVATAR_COUNT);
+      localStorage.setItem(VIEWER_KEY, String(v));
+    }
+    return v;
+  } catch (e) {}
+  return 0;
+};
+const safeAvatar = (v) => { const n = parseInt(v, 10); return n >= 0 && n < AVATAR_COUNT ? n : 0; };
+
+// Who is on the site right now (presence only, nothing is saved anywhere).
+const useViewers = () => {
+  const [viewers, setViewers] = useState([]);
+  useEffect(() => {
+    if (!chatClient) return undefined;
+    const id = `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+    const channel = chatClient.channel('site-viewers', { config: { presence: { key: id } } });
+    let ready = false;
+    const track = () => {
+      if (!ready) return;
+      channel.track({ avatar: myAvatar() });
+    };
+    channel.on('presence', { event: 'sync' }, () => {
+      const state = channel.presenceState();
+      const list = Object.keys(state).map((key) => {
+        const metas = state[key] || [];
+        const meta = metas[metas.length - 1] || {}; // the newest entry, in case my avatar was updated
+        return { id: key, avatar: safeAvatar(meta.avatar) };
+      });
+      list.sort((a, b) => (b.id === id) - (a.id === id)); // me first
+      setViewers(list);
+    });
+    channel.subscribe((status) => { if (status === 'SUBSCRIBED') { ready = true; track(); } });
+    window.addEventListener('community-identity', track);
+    return () => {
+      window.removeEventListener('community-identity', track);
+      chatClient.removeChannel(channel);
+    };
+  }, []);
+  return viewers;
 };
 
 const Icon = ({ children }) => (
@@ -27,11 +95,15 @@ const Icon = ({ children }) => (
   </svg>
 );
 
-const Sidebar = ({ page }) => {
+const Sidebar = ({ page, onOpenChat }) => {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState('');
   const lockRef = useRef(null); // section the visitor just clicked in the sidebar
   const { preference, setPreference } = useTheme();
+  const viewers = useViewers();
+  const [muted, setMutedState] = useState(isMuted);
+  useEffect(() => onMutedChange(setMutedState), []);
+  useEffect(() => startUiSounds(), []); // hover and click sounds across the whole site
 
   // Highlight the section being read. The last section (Contact) is short, so
   // when the page is scrolled all the way down we always pick the last one.
@@ -130,6 +202,24 @@ const Sidebar = ({ page }) => {
         </nav>
 
         <div className="sidebar-footer">
+          {viewers.length > 0 && (
+            <div className="sidebar-viewers">
+              <div className="viewer-avatars">
+                {viewers.slice(0, 3).map((v) => (
+                  <span className="viewer-avatar" key={v.id}><Avatar id={v.avatar} /></span>
+                ))}
+              </div>
+              <p className="viewer-count"><strong>{viewers.length}</strong> {viewers.length === 1 ? 'person' : 'people'} viewing now</p>
+            </div>
+          )}
+          <button type="button" className="sidebar-chat" onClick={() => { setOpen(false); onOpenChat(); }}>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+            <span>community chat</span>
+          </button>
+          <div className="sidebar-lower">
+          <div className="sidebar-controls">
           <div className="theme-switch" role="group" aria-label="Theme">
             {['system', 'light', 'dark'].map((mode) => (
               <button
@@ -144,6 +234,17 @@ const Sidebar = ({ page }) => {
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            className="sound-btn"
+            onClick={() => setMuted(!muted)}
+            aria-label={muted ? 'Turn site sounds on' : 'Turn site sounds off'}
+            aria-pressed={muted}
+            title={muted ? 'sound off' : 'sound on'}
+          >
+            <Icon>{muted ? icons.soundOff : icons.soundOn}</Icon>
+          </button>
+          </div>
           <p className="small">For work, collabs and everything else, reach me at</p>
           <a {...emailProps(profile.email)} className="sidebar-email">
             <svg className="sidebar-email-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -152,6 +253,7 @@ const Sidebar = ({ page }) => {
             </svg>
             <span>{profile.email}</span>
           </a>
+          </div>
         </div>
       </div>
     </aside>
