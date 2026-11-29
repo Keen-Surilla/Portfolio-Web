@@ -40,7 +40,7 @@
 .chat-dot { opacity: 0.6; }
 .chat-bubble {
   display: inline-block; margin: 0.3rem 0 0; padding: 0.5rem 0.9rem;
-  background: var(--surface);
+  background: rgba(127, 127, 127, 0.16); /* fallback for phones that don't know color-mix yet: a soft grey that works in light and dark */
   background: color-mix(in srgb, var(--text-heading) 9%, transparent);
   border-radius: 18px;
   color: var(--text-heading); font-size: 0.9rem; line-height: 1.4;
