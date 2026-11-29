@@ -83,7 +83,7 @@ export const stack = [
   { group: 'Frontend', items: ['React', 'TypeScript','Vite', 'JavaScript', 'HTML5', 'CSS3', 'Tailwind CSS'] },
   { group: 'Backend & Database', items: ['Supabase', 'PostgreSQL', 'Node.js', 'RBAC', 'RLS'] },
   { group: 'Security & Identity', items: ['Supabase Auth', 'JWT', 'SHA'] },
-  { group: 'Developer Tools', items: ['Git', 'GitHub', 'Visual Studio Code', 'ClickUp'] },
+  { group: 'Developer Tools', items: ['Git', 'GitHub', 'Visual Studio Code', 'ClickUp', 'Arduino IDE'] },
   { group: 'UI/UX Design', items: ['Figma', 'Google Stitch'] },
   { group: 'Mobile & Embedded', items: ['Flutter', 'Dart', 'Arduino', 'C++'] },
 ];
