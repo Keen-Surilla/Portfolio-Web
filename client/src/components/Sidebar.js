@@ -105,6 +105,20 @@ const Sidebar = ({ page, onOpenChat }) => {
   useEffect(() => onMutedChange(setMutedState), []);
   useEffect(() => startUiSounds(), []); // hover and click sounds across the whole site
 
+  // While the phone menu is open: lock the page behind it (so it can't scroll) and hide the AI chat (see Sidebar.css).
+  useEffect(() => {
+    document.body.classList.toggle('menu-open', open);
+    return () => document.body.classList.remove('menu-open');
+  }, [open]);
+
+  // If the window grows past the phone layout (rotating a tablet, resizing), close the menu so nothing stays locked.
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 901px)');
+    const on = () => { if (mq.matches) setOpen(false); };
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+
   // Highlight the section being read. The last section (Contact) is short, so
   // when the page is scrolled all the way down we always pick the last one.
   useEffect(() => {
@@ -177,7 +191,7 @@ const Sidebar = ({ page, onOpenChat }) => {
   return (
     <aside className="sidebar">
       <div className="sidebar-top">
-        <a href="#home" className="sidebar-brand">{profile.name}</a>
+        <a href="#home" className="sidebar-brand" onClick={() => setOpen(false)}>{profile.name}</a>
         <button className="sidebar-burger" onClick={() => setOpen(!open)} aria-label="Toggle menu" aria-expanded={open}>
           <span></span><span></span><span></span>
         </button>

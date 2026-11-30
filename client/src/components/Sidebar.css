@@ -72,7 +72,11 @@
     visibility: hidden; transition: left 0.3s ease, visibility 0s 0.3s;
   }
   .sidebar-body.active { left: 0; visibility: visible; transition: left 0.3s ease; }
+  .sidebar-body { overscroll-behavior: contain; }
   .sidebar-link { font-size: 1.1rem; padding: 0.6rem 0; }
+  /* Menu open: the page behind it can't scroll and the AI chat is hidden */
+  body.menu-open { overflow: hidden; }
+  body.menu-open .pbot, body.menu-open .pbot-fab { display: none; }
 }
 /* Theme switch: no cross-fade, the new theme is revealed by the growing circle (see Sidebar.js) */
 ::view-transition-old(root),
