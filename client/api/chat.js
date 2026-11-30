@@ -4,7 +4,12 @@ const { SYSTEM_PROMPT } = require('./_knowledge');
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 const MAX_CHARS = 400;   // per message
 const MAX_TURNS = 6;     // history sent to the model
-const LIMITS = { perMinute: 10, perDay: 30, globalPerDay: 400 };
+const LIMITS = {
+  perMinute: 10,       // per browser
+  perDay: 50,          // per browser, rolling 24h
+  ipPerDay: 150,       // per network (all browsers behind one IP together), backstop against abuse
+  globalPerDay: 400,   // everyone together (your Gemini cost cap)
+};
 
 const MESSAGES = {
   slow_down: 'You are sending messages too quickly. Please wait a minute and try again.',
@@ -26,10 +31,12 @@ const INJECTION_PATTERNS = [
   /\byou are now\b|\bdeveloper mode\b|\bjailbreak\b/i,
 ];
 
+// A browser id is a random string made by the widget (a UUID or similar).
+const CLIENT_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
+
 const firstValue = (v) => String(v || '').split(',')[0].trim();
 
-// Finds the real visitor IP. Every visitor must resolve to THEIR OWN address, otherwise they share one rate-limit bucket.
-// Order: custom header (IP_HEADER, e.g. "cf-connecting-ip" when another CDN/proxy sits in front of Vercel),
+// Finds the real visitor IP. Order: custom header (IP_HEADER, e.g. "cf-connecting-ip" when another CDN/proxy sits in front of Vercel),
 // then Vercel's own headers, then the first x-forwarded-for entry, then the socket address.
 function getIp(req) {
   const h = req.headers || {};
@@ -49,6 +56,8 @@ function getIp(req) {
   return ip;
 }
 
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 32);
+
 function cleanMessages(raw) {
   if (!Array.isArray(raw)) return null;
   const msgs = raw
@@ -64,7 +73,7 @@ function cleanMessages(raw) {
 }
 
 // Counting happens in Supabase so it survives serverless cold starts. See sql/bot_rate_limit.sql.
-async function checkRate(ipHash) {
+async function checkRate(ipHash, browserHash) {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error('rate limiter is not configured');
@@ -78,8 +87,10 @@ async function checkRate(ipHash) {
     },
     body: JSON.stringify({
       p_ip: ipHash,
+      p_browser: browserHash,
       p_per_minute: LIMITS.perMinute,
       p_per_day: LIMITS.perDay,
+      p_ip_per_day: LIMITS.ipPerDay,
       p_global_day: LIMITS.globalPerDay,
     }),
   });
@@ -130,21 +141,23 @@ module.exports = async function handler(req, res) {
 
   try {
     const salt = process.env.RATE_SALT || 'portfolio-bot';
-    const ipHash = crypto.createHash('sha256').update(salt + getIp(req)).digest('hex').slice(0, 32);
-    const [verdict, resetAt] = String(await checkRate(ipHash)).split('|');
+    const ipHash = sha(`${salt}${getIp(req)}`);
 
-    // Temporary diagnostics: set RATE_DEBUG=1 in Vercel. Logs only a hash prefix and which IP headers exist, never the IP.
+    // Each browser gets its own bucket from the random id the widget sends.
+    // No valid id (old cached widget, scripts, curl): fall back to the IP bucket.
+    const clientId = req.body && typeof req.body.clientId === 'string' ? req.body.clientId : '';
+    const hasClientId = CLIENT_ID_RE.test(clientId);
+    const browserHash = hasClientId ? sha(`${salt}|browser|${clientId}`) : ipHash;
+
+    const [verdict, resetAt] = String(await checkRate(ipHash, browserHash)).split('|');
+
+    // Temporary diagnostics: set RATE_DEBUG=1 in Vercel. Logs only hash prefixes, never the IP or the browser id.
     if (process.env.RATE_DEBUG === '1') {
-      const h = req.headers;
       console.log(JSON.stringify({
-        visitor: ipHash.slice(0, 8),
+        ip: ipHash.slice(0, 8),
+        browser: browserHash.slice(0, 8),
+        hasClientId,
         verdict,
-        has: {
-          custom: !!(process.env.IP_HEADER && h[process.env.IP_HEADER.toLowerCase()]),
-          vercelFwd: !!h['x-vercel-forwarded-for'],
-          realIp: !!h['x-real-ip'],
-          xff: !!h['x-forwarded-for'],
-        },
       }));
     }
 

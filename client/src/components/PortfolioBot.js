@@ -4,6 +4,7 @@ import './PortfolioBot.css';
 const MAX_INPUT = 400;
 const COOLDOWN_MS = 1500;
 const CONTACT_EMAIL = 'keendraylinsurilla@gmail.com';
+const CLIENT_ID_KEY = 'pbot_client_id';
 
 const STARTERS = [
   'What is your core tech stack?',
@@ -11,6 +12,34 @@ const STARTERS = [
   'Are you open to an OJT?',
   'How can I contact you?',
 ];
+
+// A random id that identifies this browser to the server, so each browser gets its own message limit.
+// Kept in localStorage; if storage is blocked, an in-memory id lasts until the page is reloaded.
+let memoryClientId = '';
+
+const makeId = () => {
+  try {
+    if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+    const bytes = new Uint8Array(16);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  } catch (e) {
+    return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+  }
+};
+
+const getClientId = () => {
+  try {
+    const saved = window.localStorage.getItem(CLIENT_ID_KEY);
+    if (saved && /^[A-Za-z0-9_-]{16,64}$/.test(saved)) return saved;
+    const fresh = makeId();
+    window.localStorage.setItem(CLIENT_ID_KEY, fresh);
+    return fresh;
+  } catch (e) {
+    if (!memoryClientId) memoryClientId = makeId();
+    return memoryClientId;
+  }
+};
 
 // Turns URLs and email addresses in a reply into clickable links (everything else stays plain text).
 const LINK_RE = /(https?:\/\/[^\s<>"]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g;
@@ -74,7 +103,7 @@ const PortfolioBot = () => {
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [limited, setLimited] = useState(false); // true only while the server says THIS visitor hit the daily limit
+  const [limited, setLimited] = useState(false); // true only while the server says THIS browser hit its daily limit
   const [limitUntil, setLimitUntil] = useState(''); // local time when messages come back, e.g. "8:00 AM"
   const [limitUntilMs, setLimitUntilMs] = useState(0); // same moment as a timestamp, used to unlock automatically
   const lastSent = useRef(0);
@@ -157,12 +186,15 @@ const PortfolioBot = () => {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: next.filter((m) => !m.failed).slice(-6).map(({ role, content }) => ({ role, content })) }),
+        body: JSON.stringify({
+          clientId: getClientId(),
+          messages: next.filter((m) => !m.failed).slice(-6).map(({ role, content }) => ({ role, content })),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.reply) {
         if (data.error === 'daily_limit') {
-          // Daily limit for THIS visitor: block sending and flag the message. Retry re-checks with the server.
+          // Daily limit for THIS browser: block sending and flag the message. Retry re-checks with the server.
           markFailed(next.length - 1, true);
           setLimited(true);
           setLimitUntil('');
