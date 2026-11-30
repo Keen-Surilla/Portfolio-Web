@@ -6,7 +6,7 @@ const MAX_CHARS = 400;   // per message
 const MAX_TURNS = 6;     // history sent to the model
 const LIMITS = {
   perMinute: 10,       // per browser
-  perDay: 2,          // per browser, rolling 24h
+  perDay: 50,          // per browser, rolling 24h
   ipPerDay: 150,       // per network (all browsers behind one IP together), backstop against abuse
   globalPerDay: 400,   // everyone together (your Gemini cost cap)
 };
