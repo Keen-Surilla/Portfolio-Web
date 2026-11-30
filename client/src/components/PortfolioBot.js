@@ -3,6 +3,7 @@ import './PortfolioBot.css';
 
 const MAX_INPUT = 400;
 const COOLDOWN_MS = 1500;
+const CONTACT_EMAIL = 'keendraylinsurilla@gmail.com';
 
 const STARTERS = [
   'What is your core tech stack?',
@@ -228,6 +229,13 @@ const PortfolioBot = () => {
 
           {error && <p className="pbot-error" role="alert">{error}</p>}
 
+          {limited && (
+            <div className="pbot-limit-note" role="status">
+              <span>{limitUntil ? `You are out of free messages until ${limitUntil}` : 'You are out of free messages for today'}</span>
+              <a className="pbot-limit-btn" href={`mailto:${CONTACT_EMAIL}`}>Email Keen</a>
+            </div>
+          )}
+
           <form className="pbot-form" onSubmit={onSubmit}>
             <input
               ref={inputRef}
@@ -235,7 +243,7 @@ const PortfolioBot = () => {
               value={draft}
               onChange={(e) => setDraft(e.target.value.slice(0, MAX_INPUT))}
               maxLength={MAX_INPUT}
-              placeholder={limited ? (limitUntil ? `You are out of free messages until ${limitUntil}` : 'You are out of free messages for today') : 'ask something…'}
+              placeholder="ask something…"
               aria-label="Your question"
               autoComplete="off"
             />
