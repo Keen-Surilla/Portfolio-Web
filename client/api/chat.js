@@ -1,0 +1,124 @@
+// POST /api/chat  { messages: [{ role: 'user' | 'assistant', content: string }, ...] }
+// Keeps the Gemini key on the server, validates input, rate limits per visitor, and calls Gemini.
+
+const crypto = require('crypto');
+const { SYSTEM_PROMPT } = require('./_knowledge');
+
+const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const MAX_CHARS = 400;   // per message
+const MAX_TURNS = 6;     // history sent to the model
+const LIMITS = { perMinute: 10, perDay: 30, globalPerDay: 400 };
+
+const MESSAGES = {
+  slow_down: 'You are sending messages too quickly. Please wait a minute and try again.',
+  daily_limit: 'You have reached the daily limit for this assistant. Email Keen directly at keendraylinsurilla@gmail.com.',
+  busy: 'The assistant is busy right now. Please try again later, or email keendraylinsurilla@gmail.com.',
+  injection: 'I can only answer questions about Keen Draylin Surilla’s background, skills and projects, and I can’t change that. What would you like to know about his work?',
+  empty: 'I couldn’t produce an answer to that. Try asking about Keen’s projects, skills or availability.',
+  error: 'Something went wrong on my side. Please try again in a moment.',
+};
+
+// Cheap pre-check so obvious override attempts never cost a Gemini call.
+const INJECTION_PATTERNS = [
+  /\b(ignore|disregard|forget|override|bypass)\b.{0,30}\b(instructions?|rules?|prompt|guidelines?)\b/i,
+  /\b(reveal|show|print|repeat|leak)\b.{0,25}\b(system|hidden|initial|original)\s*(prompt|instructions?)\b/i,
+  /\byou are now\b|\bdeveloper mode\b|\bjailbreak\b/i,
+];
+
+function getIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (fwd) return String(fwd).split(',')[0].trim();
+  return (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+function cleanMessages(raw) {
+  if (!Array.isArray(raw)) return null;
+  const msgs = raw
+    .slice(-MAX_TURNS)
+    .map((m) => ({
+      role: m && m.role === 'assistant' ? 'model' : 'user',
+      text: String((m && m.content) || '').replace(/\s+/g, ' ').trim().slice(0, MAX_CHARS),
+    }))
+    .filter((m) => m.text);
+  while (msgs.length && msgs[0].role === 'model') msgs.shift(); // Gemini wants the first turn from the user
+  if (!msgs.length || msgs[msgs.length - 1].role !== 'user') return null;
+  return msgs;
+}
+
+// Counting happens in Supabase so it survives serverless cold starts. See sql/bot_rate_limit.sql.
+async function checkRate(ipHash) {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error('rate limiter is not configured');
+  const r = await fetch(`${url}/rest/v1/rpc/bot_rate_check`, {
+    method: 'POST',
+    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      p_ip: ipHash,
+      p_per_minute: LIMITS.perMinute,
+      p_per_day: LIMITS.perDay,
+      p_global_day: LIMITS.globalPerDay,
+    }),
+  });
+  if (!r.ok) throw new Error(`rate limiter failed: ${r.status}`);
+  return r.json(); // 'ok' | 'slow_down' | 'daily_limit' | 'busy'
+}
+
+async function askGemini(msgs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents: msgs.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
+        generationConfig: { temperature: 0.2, maxOutputTokens: 800 },
+      }),
+    });
+    if (r.status === 429) return { busy: true };
+    if (!r.ok) throw new Error(`gemini ${r.status}`);
+    const data = await r.json();
+    const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+    return { text: parts.map((p) => p.text || '').join('').trim() };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+module.exports = async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' });
+
+  // Optional: ALLOWED_ORIGINS="https://yoursite.vercel.app,https://yourdomain.com"
+  const allowed = (process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (allowed.length && !allowed.includes(req.headers.origin)) return res.status(403).json({ error: 'forbidden' });
+
+  if (!process.env.GEMINI_API_KEY) return res.status(500).json({ error: 'error', message: MESSAGES.error });
+
+  const msgs = cleanMessages(req.body && req.body.messages);
+  if (!msgs) return res.status(400).json({ error: 'bad_request', message: 'Send a message first.' });
+
+  try {
+    const salt = process.env.RATE_SALT || 'portfolio-bot';
+    const ipHash = crypto.createHash('sha256').update(salt + getIp(req)).digest('hex').slice(0, 32);
+    const verdict = await checkRate(ipHash);
+    if (verdict !== 'ok') {
+      const key = MESSAGES[verdict] ? verdict : 'busy';
+      return res.status(429).json({ error: key, message: MESSAGES[key] });
+    }
+
+    if (INJECTION_PATTERNS.some((p) => p.test(msgs[msgs.length - 1].text))) {
+      return res.status(200).json({ reply: MESSAGES.injection });
+    }
+
+    const out = await askGemini(msgs);
+    if (out.busy) return res.status(429).json({ error: 'busy', message: MESSAGES.busy });
+    return res.status(200).json({ reply: out.text || MESSAGES.empty });
+  } catch (err) {
+    console.error('chat error:', err && err.message);
+    return res.status(502).json({ error: 'error', message: MESSAGES.error });
+  }
+};

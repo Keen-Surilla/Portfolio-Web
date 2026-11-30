@@ -1,0 +1,137 @@
+import React, { useEffect, useRef, useState } from 'react';
+import './PortfolioBot.css';
+
+const MAX_INPUT = 400;
+const COOLDOWN_MS = 1500;
+
+const STARTERS = [
+  'What is your core tech stack?',
+  'Tell me about ILOPRISAA',
+  'Are you open to an OJT?',
+  'How can I contact you?',
+];
+
+const PortfolioBot = () => {
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState([]); // { role: 'user' | 'assistant', content }
+  const [draft, setDraft] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const lastSent = useRef(0);
+  const listRef = useRef(null);
+  const inputRef = useRef(null);
+
+  // Keep the newest message in view.
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages, loading, open]);
+
+  // Esc closes the panel.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  useEffect(() => {
+    if (open && inputRef.current) inputRef.current.focus();
+  }, [open]);
+
+  const ask = async (raw) => {
+    const text = raw.replace(/\s+/g, ' ').trim().slice(0, MAX_INPUT);
+    if (!text || loading) return;
+    if (Date.now() - lastSent.current < COOLDOWN_MS) return;
+    lastSent.current = Date.now();
+
+    const next = [...messages, { role: 'user', content: text }];
+    setMessages(next);
+    setDraft('');
+    setError('');
+    setLoading(true);
+
+    try {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: next.slice(-6) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.reply) {
+        setError(data.message || 'Couldn’t get an answer. Try again in a moment.');
+      } else {
+        setMessages((prev) => [...prev, { role: 'assistant', content: data.reply }]);
+      }
+    } catch (e) {
+      setError('Couldn’t reach the assistant. Check your connection and try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const onSubmit = (e) => {
+    e.preventDefault();
+    ask(draft);
+  };
+
+  return (
+    <>
+      {!open && (
+        <button type="button" className="pbot-fab" onClick={() => setOpen(true)} aria-label="Open the portfolio assistant">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
+          ask about keen
+        </button>
+      )}
+
+      {open && (
+        <section className="pbot" role="dialog" aria-label="Portfolio assistant">
+          <header className="pbot-head">
+            <div>
+              <p className="pbot-title">portfolio assistant</p>
+              <p className="pbot-sub">AI · answers only about Keen’s work</p>
+            </div>
+            <button type="button" className="pbot-close" onClick={() => setOpen(false)} aria-label="Close assistant">esc ✕</button>
+          </header>
+
+          <div className="pbot-list" ref={listRef} aria-live="polite">
+            {messages.length === 0 && (
+              <>
+                <p className="pbot-note">Ask about Keen’s projects, stack, training, or availability for an OJT.</p>
+                <div className="pbot-starters">
+                  {STARTERS.map((s) => (
+                    <button key={s} type="button" className="pbot-chip" onClick={() => ask(s)}>{s}</button>
+                  ))}
+                </div>
+              </>
+            )}
+            {messages.map((m, i) => (
+              <p key={i} className={`pbot-msg ${m.role === 'user' ? 'pbot-user' : 'pbot-bot'}`}>{m.content}</p>
+            ))}
+            {loading && <p className="pbot-msg pbot-bot pbot-typing" aria-label="Assistant is typing">thinking…</p>}
+          </div>
+
+          {error && <p className="pbot-error" role="alert">{error}</p>}
+
+          <form className="pbot-form" onSubmit={onSubmit}>
+            <input
+              ref={inputRef}
+              className="pbot-input"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value.slice(0, MAX_INPUT))}
+              maxLength={MAX_INPUT}
+              placeholder="ask something…"
+              aria-label="Your question"
+              autoComplete="off"
+            />
+            <button className="pbot-send" type="submit" disabled={loading || !draft.trim()}>send ↵</button>
+          </form>
+        </section>
+      )}
+    </>
+  );
+};
+
+export default PortfolioBot;

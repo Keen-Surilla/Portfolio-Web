@@ -10,6 +10,7 @@ import Footer from './components/Footer';
 import GuideCursor from './components/GuideCursor';
 import GithubGraph from './components/GithubGraph';
 import CommunityChat from './components/CommunityChat';
+import PortfolioBot from './components/PortfolioBot';
 
 // "#/projects" and "#/certificates" show their own full pages; every other hash shows the home page.
 const getPage = () => {
@@ -75,6 +76,7 @@ function App() {
       </main>
       <GuideCursor page={page} />
       <CommunityChat open={chatOpen} onClose={closeChat} />
+      <PortfolioBot />
     </>
   );
 }
