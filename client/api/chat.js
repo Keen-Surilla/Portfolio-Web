@@ -26,10 +26,27 @@ const INJECTION_PATTERNS = [
   /\byou are now\b|\bdeveloper mode\b|\bjailbreak\b/i,
 ];
 
+const firstValue = (v) => String(v || '').split(',')[0].trim();
+
+// Finds the real visitor IP. Every visitor must resolve to THEIR OWN address, otherwise they share one rate-limit bucket.
+// Order: custom header (IP_HEADER, e.g. "cf-connecting-ip" when another CDN/proxy sits in front of Vercel),
+// then Vercel's own headers, then the first x-forwarded-for entry, then the socket address.
 function getIp(req) {
-  const fwd = req.headers['x-forwarded-for'];
-  if (fwd) return String(fwd).split(',')[0].trim();
-  return (req.socket && req.socket.remoteAddress) || 'unknown';
+  const h = req.headers || {};
+  const custom = process.env.IP_HEADER ? h[process.env.IP_HEADER.toLowerCase()] : '';
+  let ip =
+    firstValue(custom) ||
+    firstValue(h['x-vercel-forwarded-for']) ||
+    firstValue(h['x-real-ip']) ||
+    firstValue(h['x-forwarded-for']) ||
+    (req.socket && req.socket.remoteAddress) ||
+    '';
+  ip = ip.replace(/^::ffff:/i, ''); // IPv4-mapped IPv6 -> plain IPv4
+  if (!ip) {
+    console.warn('chat: no client IP found in headers; all such visitors share one rate-limit bucket');
+    return 'unknown';
+  }
+  return ip;
 }
 
 function cleanMessages(raw) {
@@ -115,6 +132,22 @@ module.exports = async function handler(req, res) {
     const salt = process.env.RATE_SALT || 'portfolio-bot';
     const ipHash = crypto.createHash('sha256').update(salt + getIp(req)).digest('hex').slice(0, 32);
     const [verdict, resetAt] = String(await checkRate(ipHash)).split('|');
+
+    // Temporary diagnostics: set RATE_DEBUG=1 in Vercel. Logs only a hash prefix and which IP headers exist, never the IP.
+    if (process.env.RATE_DEBUG === '1') {
+      const h = req.headers;
+      console.log(JSON.stringify({
+        visitor: ipHash.slice(0, 8),
+        verdict,
+        has: {
+          custom: !!(process.env.IP_HEADER && h[process.env.IP_HEADER.toLowerCase()]),
+          vercelFwd: !!h['x-vercel-forwarded-for'],
+          realIp: !!h['x-real-ip'],
+          xff: !!h['x-forwarded-for'],
+        },
+      }));
+    }
+
     if (verdict !== 'ok') {
       const key = MESSAGES[verdict] ? verdict : 'busy';
       const body = { error: key, message: MESSAGES[key] };

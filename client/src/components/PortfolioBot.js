@@ -74,8 +74,9 @@ const PortfolioBot = () => {
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [limited, setLimited] = useState(false); // true once the server says this visitor hit the daily limit
+  const [limited, setLimited] = useState(false); // true only while the server says THIS visitor hit the daily limit
   const [limitUntil, setLimitUntil] = useState(''); // local time when messages come back, e.g. "8:00 AM"
+  const [limitUntilMs, setLimitUntilMs] = useState(0); // same moment as a timestamp, used to unlock automatically
   const lastSent = useRef(0);
   const listRef = useRef(null);
   const inputRef = useRef(null);
@@ -83,6 +84,13 @@ const PortfolioBot = () => {
   const scrollToEnd = () => {
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
+  };
+
+  // Clears the daily-limit state (notice bar + disabled send button).
+  const clearLimit = () => {
+    setLimited(false);
+    setLimitUntil('');
+    setLimitUntilMs(0);
   };
 
   // Keep the newest message in view.
@@ -112,6 +120,19 @@ const PortfolioBot = () => {
     if (open && inputRef.current) inputRef.current.focus();
   }, [open]);
 
+  // When the reset time arrives, re-enable sending without waiting for a manual Retry.
+  useEffect(() => {
+    if (!limited || !limitUntilMs) return undefined;
+    const wait = limitUntilMs - Date.now();
+    if (wait <= 0) return undefined; // clock skew or stale time: leave it to Retry, the server decides
+    const t = setTimeout(() => {
+      setLimited(false);
+      setLimitUntil('');
+      setLimitUntilMs(0);
+    }, Math.min(wait, 2147483647));
+    return () => clearTimeout(t);
+  }, [limited, limitUntilMs]);
+
   // Marks one user message as "Failed to send" (retryable = show the Retry button).
   const markFailed = (idx, retryable) =>
     setMessages((prev) => prev.map((m, i) => (i === idx ? { ...m, failed: true, retryable } : m)));
@@ -134,25 +155,33 @@ const PortfolioBot = () => {
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ messages: next.filter((m) => !m.failed).slice(-6).map(({ role, content }) => ({ role, content })) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.reply) {
         if (data.error === 'daily_limit') {
-          // Daily limit: block sending and flag the message. Retry re-checks with the server.
+          // Daily limit for THIS visitor: block sending and flag the message. Retry re-checks with the server.
           markFailed(next.length - 1, true);
           setLimited(true);
+          setLimitUntil('');
+          setLimitUntilMs(0);
           if (data.resetAt) {
             const d = new Date(data.resetAt);
-            if (!Number.isNaN(d.getTime())) setLimitUntil(d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+            if (!Number.isNaN(d.getTime())) {
+              setLimitUntil(d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+              setLimitUntilMs(d.getTime());
+            }
           }
         } else {
+          // Any other answer (busy, slow_down, server error) is NOT a daily limit, so do not keep showing the limit notice.
           markFailed(next.length - 1, true);
+          clearLimit();
           setError(data.message || 'Couldn’t get an answer. Try again in a moment.');
         }
       } else {
-        setLimited(false);
+        clearLimit();
         setMessages((prev) => [...prev, { role: 'assistant', content: cleanReply(data.reply), fresh: !prefersReducedMotion() }]);
       }
     } catch (e) {
