@@ -108,7 +108,11 @@ const Sidebar = ({ page, onOpenChat }) => {
   // While the phone menu is open: lock the page behind it (so it can't scroll) and hide the AI chat (see Sidebar.css).
   useEffect(() => {
     document.body.classList.toggle('menu-open', open);
-    return () => document.body.classList.remove('menu-open');
+    window.dispatchEvent(new CustomEvent('site-menu', { detail: open })); // the AI chat listens for this
+    return () => {
+      document.body.classList.remove('menu-open');
+      window.dispatchEvent(new CustomEvent('site-menu', { detail: false }));
+    };
   }, [open]);
 
   // If the window grows past the phone layout (rotating a tablet, resizing), close the menu so nothing stays locked.

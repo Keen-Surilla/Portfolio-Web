@@ -76,7 +76,7 @@
   .sidebar-link { font-size: 1.1rem; padding: 0.6rem 0; }
   /* Menu open: the page behind it can't scroll and the AI chat is hidden */
   body.menu-open { overflow: hidden; }
-  body.menu-open .pbot, body.menu-open .pbot-fab { display: none; }
+  body.menu-open .pbot, body.menu-open .pbot-fab { display: none !important; }
 }
 /* Theme switch: no cross-fade, the new theme is revealed by the growing circle (see Sidebar.js) */
 ::view-transition-old(root),
