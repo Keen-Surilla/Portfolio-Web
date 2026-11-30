@@ -222,12 +222,6 @@ const PortfolioBot = () => {
 
           {error && <p className="pbot-error" role="alert">{error}</p>}
 
-          {limited ? (
-            <div className="pbot-locked" role="status">
-              <span>You have reached the daily limit for this assistant.</span>
-              <a className="pbot-locked-btn" href={`mailto:${CONTACT_EMAIL}`}>Email Keen</a>
-            </div>
-          ) : (
           <form className="pbot-form" onSubmit={onSubmit}>
             <input
               ref={inputRef}
@@ -235,13 +229,17 @@ const PortfolioBot = () => {
               value={draft}
               onChange={(e) => setDraft(e.target.value.slice(0, MAX_INPUT))}
               maxLength={MAX_INPUT}
-              placeholder="ask something…"
+              placeholder={limited ? 'daily limit reached' : 'ask something…'}
+              disabled={limited}
               aria-label="Your question"
               autoComplete="off"
             />
-            <button className="pbot-send" type="submit" disabled={loading || !draft.trim()}>send ↵</button>
+            {limited ? (
+              <a className="pbot-send pbot-send-mail" href={`mailto:${CONTACT_EMAIL}`}>email keen</a>
+            ) : (
+              <button className="pbot-send" type="submit" disabled={loading || !draft.trim()}>send ↵</button>
+            )}
           </form>
-          )}
         </section>
       )}
     </>

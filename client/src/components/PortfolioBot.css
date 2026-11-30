@@ -158,16 +158,8 @@
 .pbot-retry:hover { color: var(--text-heading); }
 .pbot-retry:focus-visible { outline: 2px solid var(--pbot-accent); outline-offset: 2px; border-radius: 2px; }
 
-/* Replaces the input once the daily limit is hit */
-.pbot-locked {
-  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
-  margin: 0.7rem 1rem; padding: 0.55rem 0.6rem 0.55rem 0.9rem;
-  border: 1px solid var(--border); border-radius: 14px;
-  font: 400 0.8rem/1.35 var(--font-mono); color: var(--text-muted);
-}
-.pbot-locked-btn {
-  flex: none; padding: 0.4rem 0.8rem; border-radius: 10px; text-decoration: none;
-  background: rgba(127, 127, 127, 0.16); color: var(--text-heading); font: 500 0.78rem var(--font-mono);
-}
-.pbot-locked-btn:hover { background: rgba(127, 127, 127, 0.28); }
-.pbot-locked-btn:focus-visible { outline: 2px solid var(--pbot-accent); outline-offset: 2px; }
+/* Input bar once the daily limit is hit: still visible, but disabled */
+.pbot-input:disabled { cursor: not-allowed; }
+.pbot-send-mail { text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.pbot-send-mail:hover { color: var(--pbot-accent); }
+.pbot-send-mail:focus-visible { outline: 2px solid var(--pbot-accent); outline-offset: 2px; border-radius: 2px; }
