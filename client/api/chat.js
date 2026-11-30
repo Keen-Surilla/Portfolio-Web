@@ -29,6 +29,12 @@ const INJECTION_PATTERNS = [
   /\byou are now\b|\bdeveloper mode\b|\bjailbreak\b/i,
 ];
 
+// ASSUMPTION: the daily counter in bot_rate_check resets at UTC midnight. If it is a rolling 24h window, change this.
+function nextUtcMidnight() {
+  const d = new Date();
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1)).toISOString();
+}
+
 function getIp(req) {
   const fwd = req.headers['x-forwarded-for'];
   if (fwd) return String(fwd).split(',')[0].trim();
@@ -121,7 +127,9 @@ module.exports = async function handler(req, res) {
     const verdict = await checkRate(ipHash);
     if (verdict !== 'ok') {
       const key = MESSAGES[verdict] ? verdict : 'busy';
-      return res.status(429).json({ error: key, message: MESSAGES[key] });
+      const body = { error: key, message: MESSAGES[key] };
+      if (key === 'daily_limit') body.resetAt = nextUtcMidnight(); // lets the widget say when messages come back
+      return res.status(429).json(body);
     }
 
     if (INJECTION_PATTERNS.some((p) => p.test(msgs[msgs.length - 1].text))) {

@@ -3,7 +3,6 @@ import './PortfolioBot.css';
 
 const MAX_INPUT = 400;
 const COOLDOWN_MS = 1500;
-const CONTACT_EMAIL = 'keendraylinsurilla@gmail.com';
 
 const STARTERS = [
   'What is your core tech stack?',
@@ -75,6 +74,7 @@ const PortfolioBot = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [limited, setLimited] = useState(false); // true once the server says this visitor hit the daily limit
+  const [limitUntil, setLimitUntil] = useState(''); // local time when messages come back, e.g. "8:00 AM"
   const lastSent = useRef(0);
   const listRef = useRef(null);
   const inputRef = useRef(null);
@@ -117,7 +117,8 @@ const PortfolioBot = () => {
 
   const ask = async (raw, retryIndex = null) => {
     const text = raw.replace(/\s+/g, ' ').trim().slice(0, MAX_INPUT);
-    if (!text || loading || limited) return;
+    // While limited, typing is allowed but sending is not. Only Retry may re-check with the server.
+    if (!text || loading || (limited && retryIndex === null)) return;
     if (Date.now() - lastSent.current < COOLDOWN_MS) return;
     lastSent.current = Date.now();
 
@@ -138,14 +139,19 @@ const PortfolioBot = () => {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.reply) {
         if (data.error === 'daily_limit') {
-          // Daily limit: lock the chat and flag the message. No retry, it would fail again.
-          markFailed(next.length - 1, false);
+          // Daily limit: block sending and flag the message. Retry re-checks with the server.
+          markFailed(next.length - 1, true);
           setLimited(true);
+          if (data.resetAt) {
+            const d = new Date(data.resetAt);
+            if (!Number.isNaN(d.getTime())) setLimitUntil(d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+          }
         } else {
           markFailed(next.length - 1, true);
           setError(data.message || 'Couldn’t get an answer. Try again in a moment.');
         }
       } else {
+        setLimited(false);
         setMessages((prev) => [...prev, { role: 'assistant', content: cleanReply(data.reply), fresh: !prefersReducedMotion() }]);
       }
     } catch (e) {
@@ -229,16 +235,11 @@ const PortfolioBot = () => {
               value={draft}
               onChange={(e) => setDraft(e.target.value.slice(0, MAX_INPUT))}
               maxLength={MAX_INPUT}
-              placeholder={limited ? 'daily limit reached' : 'ask something…'}
-              disabled={limited}
+              placeholder={limited ? (limitUntil ? `You are out of free messages until ${limitUntil}` : 'You are out of free messages for today') : 'ask something…'}
               aria-label="Your question"
               autoComplete="off"
             />
-            {limited ? (
-              <a className="pbot-send pbot-send-mail" href={`mailto:${CONTACT_EMAIL}`}>email keen</a>
-            ) : (
-              <button className="pbot-send" type="submit" disabled={loading || !draft.trim()}>send ↵</button>
-            )}
+            <button className="pbot-send" type="submit" disabled={loading || limited || !draft.trim()}>send ↵</button>
           </form>
         </section>
       )}
