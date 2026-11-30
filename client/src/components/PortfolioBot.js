@@ -41,6 +41,10 @@ const getClientId = () => {
   }
 };
 
+// Touch devices (phones, iPad): focusing the input right away would pop the keyboard over the panel.
+const isTouchDevice = () =>
+  typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+
 // Turns URLs and email addresses in a reply into clickable links (everything else stays plain text).
 const LINK_RE = /(https?:\/\/[^\s<>"]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g;
 
@@ -107,6 +111,7 @@ const PortfolioBot = () => {
   const [limitUntil, setLimitUntil] = useState(''); // local time when messages come back, e.g. "8:00 AM"
   const [limitUntilMs, setLimitUntilMs] = useState(0); // same moment as a timestamp, used to unlock automatically
   const lastSent = useRef(0);
+  const panelRef = useRef(null);
   const listRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -145,8 +150,35 @@ const PortfolioBot = () => {
     return () => clearTimeout(t);
   }, [open]);
 
+  // Desktop: focus the input when the panel opens. Touch devices: wait for a tap, so the keyboard doesn't pop up over the panel.
   useEffect(() => {
-    if (open && inputRef.current) inputRef.current.focus();
+    if (open && inputRef.current && !isTouchDevice()) inputRef.current.focus();
+  }, [open]);
+
+  // On-screen keyboard (iPad / iPhone Safari): the keyboard covers the page instead of resizing it,
+  // so lift the panel by the keyboard's height and limit its height to the visible area.
+  useEffect(() => {
+    if (!open) return undefined;
+    const vv = window.visualViewport;
+    const panel = panelRef.current;
+    if (!vv || !panel) return undefined;
+
+    const update = () => {
+      const keyboard = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      panel.style.setProperty('--pbot-kb', `${keyboard}px`);
+      panel.style.setProperty('--pbot-vh', `${Math.round(vv.height)}px`);
+      scrollToEnd(); // keep the latest message visible above the keyboard
+    };
+
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+      panel.style.removeProperty('--pbot-kb');
+      panel.style.removeProperty('--pbot-vh');
+    };
   }, [open]);
 
   // When the reset time arrives, re-enable sending without waiting for a manual Retry.
@@ -249,7 +281,7 @@ const PortfolioBot = () => {
       )}
 
       {open && (
-        <section className="pbot" role="dialog" aria-label="Portfolio assistant">
+        <section className="pbot" role="dialog" aria-label="Portfolio assistant" ref={panelRef}>
           <header className="pbot-head">
             <p className="pbot-title"><span className="pbot-spark" aria-hidden="true">✦</span> portfolio assistant</p>
             <button type="button" className="pbot-close" onClick={() => setOpen(false)} aria-label="Close assistant">esc ✕</button>
