@@ -11,6 +11,31 @@ const STARTERS = [
   'How can I contact you?',
 ];
 
+// Turns URLs and email addresses in a reply into clickable links (everything else stays plain text).
+const LINK_RE = /(https?:\/\/[^\s<>"]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g;
+
+const Linkify = ({ text }) =>
+  text.split(LINK_RE).map((part, i) => {
+    if (i % 2 === 0) return part; // even indexes are normal text, odd indexes are matches
+    let url = part;
+    let tail = '';
+    const m = url.match(/[.,;:!?)\]]+$/); // keep trailing punctuation outside the link
+    if (m) { tail = m[0]; url = url.slice(0, -tail.length); }
+    const isMail = !/^https?:\/\//i.test(url);
+    return (
+      <React.Fragment key={i}>
+        <a
+          className="pbot-link"
+          href={isMail ? `mailto:${url}` : url}
+          {...(isMail ? {} : { target: '_blank', rel: 'noopener noreferrer' })}
+        >
+          {url}
+        </a>
+        {tail}
+      </React.Fragment>
+    );
+  });
+
 const PortfolioBot = () => {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([]); // { role: 'user' | 'assistant', content }
@@ -89,10 +114,7 @@ const PortfolioBot = () => {
       {open && (
         <section className="pbot" role="dialog" aria-label="Portfolio assistant">
           <header className="pbot-head">
-            <div>
-              <p className="pbot-title">portfolio assistant</p>
-              <p className="pbot-sub">AI · answers only about Keen’s work</p>
-            </div>
+            <p className="pbot-title">portfolio assistant</p>
             <button type="button" className="pbot-close" onClick={() => setOpen(false)} aria-label="Close assistant">esc ✕</button>
           </header>
 
@@ -108,7 +130,9 @@ const PortfolioBot = () => {
               </>
             )}
             {messages.map((m, i) => (
-              <p key={i} className={`pbot-msg ${m.role === 'user' ? 'pbot-user' : 'pbot-bot'}`}>{m.content}</p>
+              <p key={i} className={`pbot-msg ${m.role === 'user' ? 'pbot-user' : 'pbot-bot'}`}>
+                {m.role === 'user' ? m.content : <Linkify text={m.content} />}
+              </p>
             ))}
             {loading && <p className="pbot-msg pbot-bot pbot-typing" aria-label="Assistant is typing">thinking…</p>}
           </div>
