@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import './CommunityChat.css';
 import { chatClient } from '../utils/communitySupabase';
-import { Avatar, AVATAR_COUNT } from './avatars';
+import { Avatar, AVATAR_COUNT, AVATAR_NAMES } from './avatars';
 import CommunityGame from './CommunityGame';
 
 const NAME_KEY = 'community-chat-name';
@@ -175,7 +175,7 @@ const CommunityChat = ({ open, onClose }) => {
 
             {!name ? (
               <>
-                <p className="chat-as">pick a look and a name</p>
+                <p className="chat-as">pick your hero and a name</p>
                 <div className="chat-picks" role="radiogroup" aria-label="Pick an avatar">
                   {Array.from({ length: AVATAR_COUNT }, (_, i) => (
                     <button
@@ -183,7 +183,8 @@ const CommunityChat = ({ open, onClose }) => {
                       type="button"
                       role="radio"
                       aria-checked={avatarDraft === i}
-                      aria-label={`Avatar ${i + 1}`}
+                      aria-label={AVATAR_NAMES[i]}
+                      title={AVATAR_NAMES[i]}
                       className={`chat-pick${avatarDraft === i ? ' on' : ''}`}
                       onClick={() => setAvatarDraft(i)}
                     >

@@ -104,8 +104,11 @@ const PortfolioBot = () => {
     <>
       {!open && (
         <button type="button" className="pbot-fab" onClick={() => setOpen(true)} aria-label="Open the portfolio assistant">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          {/* a chat bubble with a sparkle inside, so it looks different from the community chat's plain bubble */}
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            <path d="M11.5 5.6 L12.6 8.9 L15.9 10 L12.6 11.1 L11.5 14.4 L10.4 11.1 L7.1 10 L10.4 8.9 Z" fill="currentColor" stroke="none" />
+            <path d="M17 5.6 L17.5 7 L18.9 7.5 L17.5 8 L17 9.4 L16.5 8 L15.1 7.5 L16.5 7 Z" fill="currentColor" stroke="none" />
           </svg>
           ask about keen
         </button>
@@ -114,7 +117,7 @@ const PortfolioBot = () => {
       {open && (
         <section className="pbot" role="dialog" aria-label="Portfolio assistant">
           <header className="pbot-head">
-            <p className="pbot-title">portfolio assistant</p>
+            <p className="pbot-title"><span className="pbot-spark" aria-hidden="true">✦</span> portfolio assistant</p>
             <button type="button" className="pbot-close" onClick={() => setOpen(false)} aria-label="Close assistant">esc ✕</button>
           </header>
 
@@ -134,7 +137,7 @@ const PortfolioBot = () => {
                 {m.role === 'user' ? m.content : <Linkify text={m.content} />}
               </p>
             ))}
-            {loading && <p className="pbot-msg pbot-bot pbot-typing" aria-label="Assistant is typing">thinking…</p>}
+            {loading && <p className="pbot-msg pbot-bot pbot-typing" aria-label="Assistant is typing"><span className="pbot-spark pbot-pulse" aria-hidden="true">✦</span> thinking…</p>}
           </div>
 
           {error && <p className="pbot-error" role="alert">{error}</p>}

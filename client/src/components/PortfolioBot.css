@@ -1,17 +1,37 @@
 /* Uses only tokens from styles/theme.css, so light/dark and any palette change apply automatically. */
 
+/* The bot's own colours. Light mode keeps the theme colours; dark mode turns the blue into plain black and white. */
+.pbot, .pbot-fab {
+  --pbot-fab-bg: var(--btn-primary-bg);
+  --pbot-fab-text: var(--btn-primary-text);
+  --pbot-fab-hover: var(--btn-primary-hover);
+  --pbot-accent: var(--accent);
+  --pbot-user-bg: var(--accent-soft);
+  --pbot-user-text: var(--text-heading);
+}
+[data-theme="dark"] .pbot, [data-theme="dark"] .pbot-fab, .dark .pbot, .dark .pbot-fab {
+  --pbot-fab-bg: #fff; --pbot-fab-text: #000; --pbot-fab-hover: #d9d9d9;
+  --pbot-accent: #fff; --pbot-user-bg: #fff; --pbot-user-text: #000;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .pbot, :root:not([data-theme]) .pbot-fab {
+    --pbot-fab-bg: #fff; --pbot-fab-text: #000; --pbot-fab-hover: #d9d9d9;
+    --pbot-accent: #fff; --pbot-user-bg: #fff; --pbot-user-text: #000;
+  }
+}
+
 .pbot-fab {
   position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 1500;
   display: inline-flex; align-items: center; gap: 0.5rem;
   padding: 0.65rem 1rem; border-radius: 999px; cursor: pointer;
-  background: var(--btn-primary-bg); color: var(--btn-primary-text);
+  background: var(--pbot-fab-bg); color: var(--pbot-fab-text);
   border: 0; box-shadow: var(--shadow-card);
   font: 500 var(--fs-small) var(--font-mono);
   transition: background 0.15s ease;
 }
-.pbot-fab:hover { background: var(--btn-primary-hover); }
+.pbot-fab:hover { background: var(--pbot-fab-hover); }
 .pbot-fab:focus-visible, .pbot-chip:focus-visible, .pbot-close:focus-visible, .pbot-send:focus-visible {
-  outline: 2px solid var(--accent); outline-offset: 2px;
+  outline: 2px solid var(--pbot-accent); outline-offset: 2px;
 }
 
 .pbot {
@@ -50,7 +70,7 @@
   margin: 0; max-width: 88%; padding: 0.55rem 0.85rem; border-radius: 16px;
   font: 400 0.9rem/1.45 var(--font-body); white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.pbot-user { align-self: flex-end; background: var(--accent-soft); color: var(--text-heading); }
+.pbot-user { align-self: flex-end; background: var(--pbot-user-bg); color: var(--pbot-user-text); }
 .pbot-bot { align-self: flex-start; background: rgba(127, 127, 127, 0.16); color: var(--text-heading); }
 .pbot-typing { color: var(--text-muted); font-family: var(--font-mono); font-size: 0.8rem; }
 
@@ -70,6 +90,12 @@
   .pbot-fab { right: 0.75rem; bottom: 0.75rem; }
 }
 
-.pbot-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.pbot-link { color: var(--pbot-accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .pbot-link:hover { color: var(--text-heading); }
-.pbot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.pbot-link:focus-visible { outline: 2px solid var(--pbot-accent); outline-offset: 2px; border-radius: 2px; }
+
+/* The small sparkle next to the title and the "thinking" text */
+.pbot-spark { display: inline-block; margin-right: 0.25rem; color: var(--pbot-accent); font-size: 0.85em; }
+.pbot-pulse { animation: pbot-pulse 1.2s ease-in-out infinite; }
+@keyframes pbot-pulse { 0%, 100% { opacity: 0.35; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.1); } }
+@media (prefers-reduced-motion: reduce) { .pbot-pulse { animation: none; } }
