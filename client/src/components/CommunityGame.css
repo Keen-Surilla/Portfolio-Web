@@ -23,4 +23,20 @@
   border: 1px solid var(--border); border-radius: 4px; background: var(--bg);
   font: 400 0.68rem var(--font-mono); text-align: center; color: var(--text-subheading);
 }
-@media (max-width: 899px) { .game-canvas, .game-head, .game-hint { display: none; } }
+/* Touch controls (only rendered on touch devices) */
+.game-touch {
+  position: absolute; z-index: 2; display: flex; justify-content: space-between; align-items: center;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.game-pad { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(2, 44px); gap: 4px; }
+.gp-up { grid-column: 2; grid-row: 1; }
+.gp-left { grid-column: 1; grid-row: 2; }
+.gp-down { grid-column: 2; grid-row: 2; }
+.gp-right { grid-column: 3; grid-row: 2; }
+.game-acts { display: flex; gap: 8px; }
+.game-touch button {
+  min-width: 44px; height: 44px; padding: 0 0.9rem; border-radius: 12px; cursor: pointer;
+  background: var(--surface); color: var(--text-heading); border: 1px solid var(--border);
+  font: 400 0.8rem var(--font-mono); touch-action: none;
+}
+.game-touch button:active { background: var(--btn-secondary-hover-bg); }

@@ -352,7 +352,7 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
   }
   const [focused, setFocused] = useState(false);
   const [online, setOnline] = useState(0);
-  const [layout, setLayout] = useState({ cx: 0, cy: 0, top: 0, right: 0 });
+  const [layout, setLayout] = useState({ cx: 0, cy: 0, top: 0, right: 0, w: 0, h: 0 });
   const [wide, setWide] = useState(() => window.matchMedia('(min-width: 900px)').matches);
 
   // The game only runs on wide screens.
@@ -507,7 +507,7 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
       light.width = Math.max(1, Math.round(rw * dpr));
       light.height = Math.max(1, Math.round(rh * dpr));
       art = null;
-      setLayout({ cx: d.ox + rw / 2, cy: d.oy + rh / 2, top: d.oy, right: d.w - (d.ox + rw) });
+      setLayout({ cx: d.ox + rw / 2, cy: d.oy + rh / 2, top: d.oy, right: d.w - (d.ox + rw), w: rw, h: rh });
     };
     resize();
     window.addEventListener('resize', resize);
@@ -809,6 +809,27 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
   const handleDown = (e) => { if (!insideRoom(e)) { e.preventDefault(); if (onClose) onClose(); } };
   const handleMove = (e) => { e.currentTarget.style.cursor = insideRoom(e) ? 'pointer' : 'default'; };
 
+  // Touch devices get on-screen buttons (the keyboard controls stay as they are).
+  const coarse = window.matchMedia('(pointer: coarse)').matches;
+  const hold = (dir) => ({
+    onPointerDown: (e) => {
+      e.preventDefault();
+      const w = world.current;
+      if (!w.audio) w.audio = makeAudio();
+      if (w.audio && w.audio.ctx.state === 'suspended') w.audio.ctx.resume();
+      setFocused(true);
+      w.keys.add(dir);
+    },
+    onPointerUp: () => world.current.keys.delete(dir),
+    onPointerCancel: () => world.current.keys.delete(dir),
+    onPointerLeave: () => world.current.keys.delete(dir),
+  });
+  const tap = (flag) => (e) => {
+    e.preventDefault();
+    setFocused(true);
+    if (identity.current.name) world.current[flag] = true;
+  };
+
   if (!chatClient || !wide) return null;
 
   return (
@@ -829,6 +850,20 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
         <span>{online} online</span>
         <span>wasd move · shift run · space jump · e attack</span>
       </div>
+      {coarse && (
+        <div className="game-touch" style={{ top: layout.top + layout.h + 8, right: layout.right, width: layout.w }} onMouseDown={(e) => e.preventDefault()}>
+          <div className="game-pad">
+            <button type="button" className="gp-up" aria-label="up" {...hold('up')}>▲</button>
+            <button type="button" className="gp-left" aria-label="left" {...hold('left')}>◀</button>
+            <button type="button" className="gp-down" aria-label="down" {...hold('down')}>▼</button>
+            <button type="button" className="gp-right" aria-label="right" {...hold('right')}>▶</button>
+          </div>
+          <div className="game-acts">
+            <button type="button" onPointerDown={tap('wantJump')}>jump</button>
+            <button type="button" onPointerDown={tap('wantSlam')}>attack</button>
+          </div>
+        </div>
+      )}
       {!focused && (
         <div className="game-hint" aria-hidden="true" style={{ left: layout.cx, top: layout.cy }}>
           {name ? (
