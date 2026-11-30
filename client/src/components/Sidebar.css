@@ -54,6 +54,7 @@
   .sidebar {
     right: 0; bottom: auto; width: auto; height: var(--nav-height);
     padding: 0 1.25rem; overflow: visible;
+    z-index: 1600; /* above the AI chat (1500), so the open menu always covers it */
     background: transparent; border-bottom: 1px solid var(--border);
   }
   .sidebar::before {
@@ -69,7 +70,7 @@
     position: fixed; top: var(--nav-height); left: 0; width: 100%;
     height: calc(100vh - var(--nav-height)); height: calc(100dvh - var(--nav-height));
     overflow-y: auto; margin: 0; padding: 2rem 1.25rem; background: var(--bg);
-    transform: translateX(-100%); visibility: hidden;
+    transform: translateX(-100%); visibility: hidden; will-change: transform;
     transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s 0.4s;
   }
   .sidebar-body.active {
@@ -91,9 +92,11 @@
   .sidebar-body.active .sidebar-link:nth-child(4) { transition-delay: 0.23s; }
   .sidebar-body.active .sidebar-link:nth-child(5) { transition-delay: 0.28s; }
   .sidebar-body.active .sidebar-link:nth-child(6) { transition-delay: 0.33s; }
+  /* "Reduce motion" is on (Safari and iOS follow it strictly): no sliding, just a quick fade */
   @media (prefers-reduced-motion: reduce) {
-    .sidebar-body, .sidebar-body.active, .sidebar-body .sidebar-link { transition: none; transform: none; opacity: 1; }
-    .sidebar-body:not(.active) { visibility: hidden; }
+    .sidebar-body { transform: none; opacity: 0; transition: opacity 0.2s ease, visibility 0s 0.2s; }
+    .sidebar-body.active { transform: none; opacity: 1; transition: opacity 0.2s ease, visibility 0s; }
+    .sidebar-body .sidebar-link, .sidebar-body.active .sidebar-link { transform: none; opacity: 1; }
   }
   .sidebar-body { overscroll-behavior: contain; }
   .sidebar-link { font-size: 1.1rem; padding: 0.6rem 0; }
