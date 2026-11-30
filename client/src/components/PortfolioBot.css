@@ -1,3 +1,6 @@
+/* Uses only tokens from styles/theme.css, so light/dark and any palette change apply automatically. */
+
+/* The bot's own colours. Light mode keeps the theme colours; dark mode turns the blue into plain black and white. */
 .pbot, .pbot-fab {
   --pbot-fab-bg: #000;
   --pbot-fab-text: #fff;
@@ -89,7 +92,9 @@
 .pbot-msg {
   margin: 0; max-width: 88%; padding: 0.55rem 0.85rem; border-radius: 16px;
   font: 400 0.9rem/1.45 var(--font-body); white-space: pre-wrap; overflow-wrap: anywhere;
+  animation: pbot-msg-in 0.28s ease-out;
 }
+@keyframes pbot-msg-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .pbot-user { align-self: flex-end; background: var(--pbot-user-bg); color: var(--pbot-user-text); }
 .pbot-bot { align-self: flex-start; background: rgba(127, 127, 127, 0.16); color: var(--text-heading); }
 .pbot-typing { color: var(--text-muted); font-family: var(--font-mono); font-size: 0.8rem; }
@@ -119,3 +124,25 @@
 .pbot-pulse { animation: pbot-pulse 1.2s ease-in-out infinite; }
 @keyframes pbot-pulse { 0%, 100% { opacity: 0.35; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.1); } }
 @media (prefers-reduced-motion: reduce) { .pbot-pulse { animation: none; } }
+
+/* Blinking cursor while a reply is being typed out */
+.pbot-caret {
+  display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: text-bottom;
+  background: currentColor; animation: pbot-blink 0.9s steps(1) infinite;
+}
+@keyframes pbot-blink { 0%, 50% { opacity: 1; } 50.01%, 100% { opacity: 0; } }
+
+/* Three bouncing dots after "thinking" */
+.pbot-dots { display: inline-flex; gap: 3px; margin-left: 4px; vertical-align: middle; }
+.pbot-dots i {
+  width: 4px; height: 4px; border-radius: 50%; background: currentColor;
+  animation: pbot-dot 1s ease-in-out infinite;
+}
+.pbot-dots i:nth-child(2) { animation-delay: 0.15s; }
+.pbot-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes pbot-dot { 0%, 80%, 100% { opacity: 0.3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pbot-msg { animation: none; }
+  .pbot-caret, .pbot-dots i { animation: none; }
+}

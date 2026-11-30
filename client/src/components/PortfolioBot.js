@@ -36,6 +36,36 @@ const Linkify = ({ text }) =>
     );
   });
 
+// The model sometimes slips into markdown; flatten [label](url) to the bare url so Linkify can handle it.
+const cleanReply = (t) => t.replace(/\[([^\]]*)\]\((?:mailto:)?([^)]+)\)/g, '$2').replace(/\*\*/g, '');
+
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Types a fresh reply out character by character like a streaming AI, then turns links clickable once it is done.
+const Typed = ({ text, animate, onTick }) => {
+  const [n, setN] = useState(animate ? 0 : text.length);
+  const done = n >= text.length;
+
+  useEffect(() => {
+    if (done) return undefined;
+    // Longer replies type a little faster so nobody waits more than ~4 seconds.
+    const step = Math.max(1, Math.ceil(text.length / 200));
+    const t = setTimeout(() => setN((v) => Math.min(text.length, v + step)), 16);
+    return () => clearTimeout(t);
+  }, [n, done, text]);
+
+  useEffect(() => { if (onTick) onTick(); }, [n]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (done) return <Linkify text={text} />;
+  return (
+    <>
+      {text.slice(0, n)}
+      <span className="pbot-caret" aria-hidden="true" />
+    </>
+  );
+};
+
 const PortfolioBot = () => {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false); // false = only the spinning sparkle, true = full "ask about keen" pill
@@ -46,6 +76,11 @@ const PortfolioBot = () => {
   const lastSent = useRef(0);
   const listRef = useRef(null);
   const inputRef = useRef(null);
+
+  const scrollToEnd = () => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -90,13 +125,13 @@ const PortfolioBot = () => {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: next.slice(-6) }),
+        body: JSON.stringify({ messages: next.slice(-6).map(({ role, content }) => ({ role, content })) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.reply) {
         setError(data.message || 'Couldn’t get an answer. Try again in a moment.');
       } else {
-        setMessages((prev) => [...prev, { role: 'assistant', content: data.reply }]);
+        setMessages((prev) => [...prev, { role: 'assistant', content: cleanReply(data.reply), fresh: !prefersReducedMotion() }]);
       }
     } catch (e) {
       setError('Couldn’t reach the assistant. Check your connection and try again.');
@@ -147,10 +182,10 @@ const PortfolioBot = () => {
             )}
             {messages.map((m, i) => (
               <p key={i} className={`pbot-msg ${m.role === 'user' ? 'pbot-user' : 'pbot-bot'}`}>
-                {m.role === 'user' ? m.content : <Linkify text={m.content} />}
+                {m.role === 'user' ? m.content : <Typed text={m.content} animate={!!m.fresh} onTick={scrollToEnd} />}
               </p>
             ))}
-            {loading && <p className="pbot-msg pbot-bot pbot-typing" aria-label="Assistant is typing"><span className="pbot-spark pbot-pulse" aria-hidden="true">✦</span> thinking…</p>}
+            {loading && <p className="pbot-msg pbot-bot pbot-typing" aria-label="Assistant is typing"><span className="pbot-spark pbot-pulse" aria-hidden="true">✦</span> thinking<span className="pbot-dots" aria-hidden="true"><i /><i /><i /></span></p>}
           </div>
 
           {error && <p className="pbot-error" role="alert">{error}</p>}

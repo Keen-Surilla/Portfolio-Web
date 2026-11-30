@@ -15,8 +15,12 @@ const MESSAGES = {
   busy: 'The assistant is busy right now. Please try again later, or email keendraylinsurilla@gmail.com.',
   injection: 'I can only answer questions about Keen Draylin Surilla’s background, skills and projects, and I can’t change that. What would you like to know about his work?',
   empty: 'I couldn’t produce an answer to that. Try asking about Keen’s projects, skills or availability.',
+  greeting: 'Hi! I’m the assistant for Keen Draylin Surilla’s portfolio. Ask me about his projects, tech stack, training, or OJT availability.',
   error: 'Something went wrong on my side. Please try again in a moment.',
 };
+
+// A message that is only a greeting, e.g. "hello", "hey there!", "good morning".
+const GREETING_RE = /^(hi+|hello+|hey+|yo|hiya|good (morning|afternoon|evening))( (there|keen|bot|assistant))?[\s!.,?]*$/i;
 
 // Cheap pre-check so obvious override attempts never cost a Gemini call.
 const INJECTION_PATTERNS = [
@@ -106,6 +110,10 @@ module.exports = async function handler(req, res) {
 
   const msgs = cleanMessages(req.body && req.body.messages);
   if (!msgs) return res.status(400).json({ error: 'bad_request', message: 'Send a message first.' });
+
+  // Plain greetings get an instant canned reply: no rate-limit hit, no Gemini call, and no long self-introduction.
+  const last = msgs[msgs.length - 1].text;
+  if (GREETING_RE.test(last)) return res.status(200).json({ reply: MESSAGES.greeting });
 
   try {
     const salt = process.env.RATE_SALT || 'portfolio-bot';
