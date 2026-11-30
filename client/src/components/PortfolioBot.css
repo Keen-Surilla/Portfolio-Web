@@ -2,12 +2,12 @@
 
 /* The bot's own colours. Light mode keeps the theme colours; dark mode turns the blue into plain black and white. */
 .pbot, .pbot-fab {
-  --pbot-fab-bg: var(--btn-primary-bg);
-  --pbot-fab-text: var(--btn-primary-text);
-  --pbot-fab-hover: var(--btn-primary-hover);
-  --pbot-accent: var(--accent);
-  --pbot-user-bg: var(--accent-soft);
-  --pbot-user-text: var(--text-heading);
+  --pbot-fab-bg: #000;
+  --pbot-fab-text: #fff;
+  --pbot-fab-hover: #262626;
+  --pbot-accent: #000;
+  --pbot-user-bg: #000;
+  --pbot-user-text: #fff;
 }
 [data-theme="dark"] .pbot, [data-theme="dark"] .pbot-fab, .dark .pbot, .dark .pbot-fab {
   --pbot-fab-bg: #fff; --pbot-fab-text: #000; --pbot-fab-hover: #d9d9d9;
