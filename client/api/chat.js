@@ -75,7 +75,7 @@ async function askGemini(msgs) {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents: msgs.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
-        generationConfig: { temperature: 0.2, maxOutputTokens: 800 },
+        generationConfig: { temperature: 0.2, maxOutputTokens: 2000 },
       }),
     });
     if (r.status === 429) return { busy: true };
