@@ -3,6 +3,7 @@ import './PortfolioBot.css';
 
 const MAX_INPUT = 400;
 const COOLDOWN_MS = 1500;
+const CONTACT_EMAIL = 'keendraylinsurilla@gmail.com';
 
 const STARTERS = [
   'What is your core tech stack?',
@@ -73,6 +74,7 @@ const PortfolioBot = () => {
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [limited, setLimited] = useState(false); // true once the server says this visitor hit the daily limit
   const lastSent = useRef(0);
   const listRef = useRef(null);
   const inputRef = useRef(null);
@@ -109,13 +111,19 @@ const PortfolioBot = () => {
     if (open && inputRef.current) inputRef.current.focus();
   }, [open]);
 
-  const ask = async (raw) => {
+  // Marks one user message as "Failed to send" (retryable = show the Retry button).
+  const markFailed = (idx, retryable) =>
+    setMessages((prev) => prev.map((m, i) => (i === idx ? { ...m, failed: true, retryable } : m)));
+
+  const ask = async (raw, retryIndex = null) => {
     const text = raw.replace(/\s+/g, ' ').trim().slice(0, MAX_INPUT);
-    if (!text || loading) return;
+    if (!text || loading || limited) return;
     if (Date.now() - lastSent.current < COOLDOWN_MS) return;
     lastSent.current = Date.now();
 
-    const next = [...messages, { role: 'user', content: text }];
+    // When retrying, the old failed copy is replaced by the new attempt.
+    const base = retryIndex === null ? messages : messages.filter((_, i) => i !== retryIndex);
+    const next = [...base, { role: 'user', content: text }];
     setMessages(next);
     setDraft('');
     setError('');
@@ -125,20 +133,30 @@ const PortfolioBot = () => {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: next.slice(-6).map(({ role, content }) => ({ role, content })) }),
+        body: JSON.stringify({ messages: next.filter((m) => !m.failed).slice(-6).map(({ role, content }) => ({ role, content })) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.reply) {
-        setError(data.message || 'Couldn’t get an answer. Try again in a moment.');
+        if (data.error === 'daily_limit') {
+          // Daily limit: lock the chat and flag the message. No retry, it would fail again.
+          markFailed(next.length - 1, false);
+          setLimited(true);
+        } else {
+          markFailed(next.length - 1, true);
+          setError(data.message || 'Couldn’t get an answer. Try again in a moment.');
+        }
       } else {
         setMessages((prev) => [...prev, { role: 'assistant', content: cleanReply(data.reply), fresh: !prefersReducedMotion() }]);
       }
     } catch (e) {
+      markFailed(next.length - 1, true);
       setError('Couldn’t reach the assistant. Check your connection and try again.');
     } finally {
       setLoading(false);
     }
   };
+
+  const retry = (i) => ask(messages[i].content, i);
 
   const onSubmit = (e) => {
     e.preventDefault();
@@ -180,16 +198,36 @@ const PortfolioBot = () => {
                 </div>
               </>
             )}
-            {messages.map((m, i) => (
-              <p key={i} className={`pbot-msg ${m.role === 'user' ? 'pbot-user' : 'pbot-bot'}`}>
-                {m.role === 'user' ? m.content : <Typed text={m.content} animate={!!m.fresh} onTick={scrollToEnd} />}
-              </p>
-            ))}
+            {messages.map((m, i) =>
+              m.role === 'user' ? (
+                <div key={i} className="pbot-row">
+                  <p className="pbot-msg pbot-user">{m.content}</p>
+                  {m.failed && (
+                    <p className="pbot-failed" role="alert">
+                      Failed to send
+                      {m.retryable && !loading && (
+                        <button type="button" className="pbot-retry" onClick={() => retry(i)}>Retry</button>
+                      )}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p key={i} className="pbot-msg pbot-bot">
+                  <Typed text={m.content} animate={!!m.fresh} onTick={scrollToEnd} />
+                </p>
+              ),
+            )}
             {loading && <p className="pbot-msg pbot-bot pbot-typing" aria-label="Assistant is typing"><span className="pbot-spark pbot-pulse" aria-hidden="true">✦</span> thinking<span className="pbot-dots" aria-hidden="true"><i /><i /><i /></span></p>}
           </div>
 
           {error && <p className="pbot-error" role="alert">{error}</p>}
 
+          {limited ? (
+            <div className="pbot-locked" role="status">
+              <span>You have reached the daily limit for this assistant.</span>
+              <a className="pbot-locked-btn" href={`mailto:${CONTACT_EMAIL}`}>Email Keen</a>
+            </div>
+          ) : (
           <form className="pbot-form" onSubmit={onSubmit}>
             <input
               ref={inputRef}
@@ -203,6 +241,7 @@ const PortfolioBot = () => {
             />
             <button className="pbot-send" type="submit" disabled={loading || !draft.trim()}>send ↵</button>
           </form>
+          )}
         </section>
       )}
     </>
