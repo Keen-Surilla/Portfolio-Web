@@ -407,6 +407,7 @@ const person = (g, p, k, t) => {
   const bob = walking ? -Math.abs(Math.sin(ph)) * 3 * k * (p.run ? 1.3 : 1) : Math.sin(t * 0.003 + p.seed) * 0.8 * k;
   const up = Math.max(p.armsUp || 0, z > 0 && !rot ? 0.6 : 0);
   const lean = p.stance ? p.facing * (1 + 3 * (p.jab || 0)) * k : 0; // leans into the punch
+  const tilt = p.run && p.moving && p.dir && !z && !rot ? Math.max(-0.2, Math.min(0.2, p.dir.x * 0.18)) : 0; // a sprinter leans forward
   const x = p.sx; const y = p.sy;
   p.bob = bob - lift;
 
@@ -417,6 +418,7 @@ const person = (g, p, k, t) => {
 
   g.save();
   g.translate(lean, -lift);
+  if (tilt) { g.translate(x, y + 10 * k); g.rotate(tilt); g.translate(-x, -(y + 10 * k)); }
   if (rot) { g.translate(x, y - 10 * k); g.rotate(rot); g.translate(-x, -(y - 10 * k)); }
   g.lineCap = 'round'; g.lineJoin = 'round';
   // sword on the back (the handle sticks out over the shoulder)
@@ -441,6 +443,7 @@ const person = (g, p, k, t) => {
   });
   // arms (they reach up when jumping or lifting, and punch when fighting)
   [-1, 1].forEach((side) => {
+    if (p.grip) return; // while choking, both arms are drawn by the room (they reach the victim's throat)
     const ax = x + side * 6.5 * k; const ay = y - 6 * k + bob;
     let hx = x + side * 9 * k; let hy = y + 1 * k + bob - side * sw * 3 * k;
     hx += (x + side * 5.5 * k - hx) * up; hy += (y - 30 * k + bob - hy) * up;
@@ -468,6 +471,16 @@ const person = (g, p, k, t) => {
   } else {
     g.fillStyle = SKIN; g.beginPath(); g.arc(x, hy, 14 * k, 0, Math.PI * 2); g.fill(); outline(g, 2);
   }
+  if (p.choked) { // face goes red, sweat flies off
+    const pulse = 0.5 + 0.5 * Math.sin(t * 0.03);
+    g.fillStyle = `rgba(215,20,45,${0.3 + 0.25 * pulse})`;
+    g.beginPath(); g.ellipse(x, hy + 2 * k, 13 * k, 12 * k, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(190,235,255,0.95)';
+    [-1, 1].forEach((sd, i) => {
+      const u = ((t * 0.004 + i * 0.5) % 1);
+      g.beginPath(); g.ellipse(x + sd * (14 + u * 8) * k, hy - (10 - u * 12) * k, 1.6 * k, 2.4 * k, 0, 0, Math.PI * 2); g.fill();
+    });
+  }
   g.lineCap = 'butt';
   g.restore();
 
@@ -485,7 +498,231 @@ const person = (g, p, k, t) => {
   }
 };
 
+// White speed lines and dust puffs trailing behind a sprinter (p.dir is the way they run on the screen).
+const runTrail = (g, p, k, t) => {
+  const len = Math.hypot(p.dir.x, p.dir.y) || 1;
+  const ux = p.dir.x / len; const uy = (p.dir.y / len) * 0.6;
+  const x = p.sx; const y = p.sy;
+  g.save();
+  g.lineCap = 'round';
+  [-22, -14, -6, 3].forEach((h, j) => {
+    const flick = 0.75 + 0.25 * Math.sin(t * 0.03 + j * 1.9 + p.seed);
+    const L = (18 + j * 6 + 7 * Math.sin(t * 0.02 + j)) * k * flick;
+    const x0 = x - ux * 7 * k; const y0 = y + h * k - uy * 7 * k;
+    const gr = g.createLinearGradient(x0, y0, x0 - ux * L, y0 - uy * L);
+    gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.strokeStyle = gr; g.lineWidth = (2.8 - j * 0.4) * k;
+    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 - ux * L, y0 - uy * L); g.stroke();
+  });
+  for (let i = 0; i < 5; i += 1) { // dust kicked up from the feet
+    const u = (t * 0.0035 + i / 5 + p.seed) % 1;
+    g.fillStyle = `rgba(255,255,255,${(1 - u) * 0.6})`;
+    g.beginPath(); g.arc(x - ux * (6 + u * 30) * k, y + 9 * k - uy * u * 14 * k - u * 5 * k, (1.8 + u * 4.5) * k, 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+};
+
+// The attacker's two arms reaching up to the victim's throat, with fists around the neck.
+const grip = (g, a, v, k, t) => {
+  const pal = HEROES[(a.avatar | 0) % HEROES.length];
+  const nx = v.sx;
+  const ny = v.sy - 13 * k - (v.z || 0) * 40 * k + Math.sin(t * 0.03) * 1.2 * k;
+  g.save();
+  g.lineCap = 'round';
+  [-1, 1].forEach((side) => {
+    const ax = a.sx + side * 6.5 * k; const ay = a.sy - 6 * k;
+    const hx = nx + side * 3.5 * k; const hy = ny + 1 * k;
+    g.strokeStyle = OUT; g.lineWidth = 4.6 * k; g.beginPath(); g.moveTo(ax, ay); g.lineTo(hx, hy); g.stroke();
+    g.strokeStyle = pal.tunic; g.lineWidth = 2.8 * k; g.beginPath(); g.moveTo(ax, ay); g.lineTo(hx, hy); g.stroke();
+    g.fillStyle = SKIN; g.beginPath(); g.arc(hx, hy, 2.7 * k, 0, Math.PI * 2); g.fill(); outline(g, 1.2);
+  });
+  g.restore();
+};
+
+// ---------------------------------------------------------------- roaming monsters
+const MON = [
+  { body: '#5bbf5f', dark: '#2c7a3a', belly: '#a6ecaa' },
+  { body: '#a06ad8', dark: '#5a3a8c', belly: '#d2b0f4' },
+  { body: '#e8783c', dark: '#8f3a16', belly: '#ffbb85' },
+];
+const MON_GLOW = ['120,255,140', '200,140,255', '255,170,90'];
+
+// m: { sx, sy, face (-1|1), type, seed, hp, maxHp, hurt (0..1 white flash), dead (0..1 how far gone), down (true once killed), moving }
+const monster = (g, m, k, t) => {
+  const c = MON[m.type % MON.length];
+  const x = m.sx; const y = m.sy;
+  const dead = m.dead || 0;
+  const ph = t * 0.009 + m.seed;
+  const hop = m.moving && !m.down ? Math.abs(Math.sin(ph)) : 0;
+  const breathe = m.moving ? 0 : Math.sin(t * 0.004 + m.seed) * 0.05;
+  const bw = (27 + dead * 12 - hop * 2) * k;
+  const bh = (22 - dead * 16 + hop * 3 + breathe * 22) * k;
+  const lift = hop * 8 * k;
+  const cy = y + 6 * k - lift - bh / 2;
+  const face = m.face || 1;
+  g.save();
+  g.globalAlpha = dead > 0.55 ? Math.max(0, 1 - (dead - 0.55) / 0.45) : 1;
+  g.fillStyle = 'rgba(0,0,0,0.4)';
+  g.beginPath(); g.ellipse(x, y + 8 * k, (13 - hop * 3) * k, 4 * k, 0, 0, Math.PI * 2); g.fill();
+  if (!m.down) {
+    [-1, 1].forEach((sd) => {
+      g.fillStyle = c.dark; g.beginPath(); g.ellipse(x + sd * 7 * k, y + 7 * k - (sd * Math.sin(ph) > 0 ? lift * 0.7 : 0), 4.2 * k, 2.6 * k, 0, 0, Math.PI * 2); g.fill(); outline(g, 1);
+    });
+    g.fillStyle = '#f1e8d2';
+    [-1, 1].forEach((sd) => { // horns
+      g.beginPath(); g.moveTo(x + sd * 3 * k, cy - bh * 0.4); g.lineTo(x + sd * 9 * k, cy - bh * 0.35); g.lineTo(x + sd * 8 * k, cy - bh / 2 - 8 * k); g.closePath(); g.fill(); outline(g, 1.2);
+    });
+  }
+  const body = g.createLinearGradient(0, cy - bh / 2, 0, cy + bh / 2);
+  body.addColorStop(0, c.body); body.addColorStop(1, c.dark);
+  g.fillStyle = body;
+  g.beginPath(); g.ellipse(x, cy, bw / 2, bh / 2, 0, 0, Math.PI * 2); g.fill(); outline(g, 2);
+  g.fillStyle = c.belly; g.globalAlpha *= 0.55;
+  g.beginPath(); g.ellipse(x, cy + bh * 0.2, bw * 0.3, bh * 0.22, 0, 0, Math.PI * 2); g.fill();
+  g.globalAlpha = dead > 0.55 ? Math.max(0, 1 - (dead - 0.55) / 0.45) : 1;
+  g.fillStyle = 'rgba(255,255,255,0.35)';
+  g.beginPath(); g.ellipse(x - bw * 0.2, cy - bh * 0.28, bw * 0.12, bh * 0.08, -0.5, 0, Math.PI * 2); g.fill();
+  [-1, 1].forEach((sd) => { // eyes
+    const ex = x + sd * 5.6 * k + face * 1.2 * k; const ey = cy - bh * 0.12;
+    if (m.down) {
+      g.strokeStyle = OUT; g.lineWidth = 1.8 * k; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(ex - 2.6 * k, ey - 2.6 * k); g.lineTo(ex + 2.6 * k, ey + 2.6 * k); g.moveTo(ex + 2.6 * k, ey - 2.6 * k); g.lineTo(ex - 2.6 * k, ey + 2.6 * k); g.stroke();
+      return;
+    }
+    g.fillStyle = '#fff'; g.beginPath(); g.ellipse(ex, ey, 4 * k, 4.6 * k, 0, 0, Math.PI * 2); g.fill(); outline(g, 1.2);
+    g.fillStyle = OUT; g.beginPath(); g.arc(ex + face * 1.4 * k, ey + 0.6 * k, 2 * k, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = OUT; g.lineWidth = 1.8 * k; g.lineCap = 'round'; // angry brows
+    g.beginPath(); g.moveTo(ex - 4 * k, ey + (sd < 0 ? -6 : -3.5) * k); g.lineTo(ex + 4 * k, ey + (sd < 0 ? -3.5 : -6) * k); g.stroke();
+  });
+  if (!m.down) { // mouth with fangs
+    const my = cy + bh * 0.24;
+    g.fillStyle = '#2a0a14';
+    g.beginPath(); g.ellipse(x + face * k, my, 6 * k, (3 + hop * 2) * k, 0, 0, Math.PI * 2); g.fill(); outline(g, 1.2);
+    g.fillStyle = '#fff';
+    [-1, 1].forEach((sd) => { g.beginPath(); g.moveTo(x + face * k + sd * 4 * k, my - 2.6 * k); g.lineTo(x + face * k + sd * 1.8 * k, my - 2.6 * k); g.lineTo(x + face * k + sd * 3 * k, my + 1.6 * k); g.closePath(); g.fill(); });
+  }
+  if (m.hurt > 0) { // white flash when hit
+    g.fillStyle = `rgba(255,255,255,${0.75 * m.hurt})`;
+    g.beginPath(); g.ellipse(x, cy, bw / 2, bh / 2, 0, 0, Math.PI * 2); g.fill();
+  }
+  if (!m.down && m.hp < m.maxHp) { // health pips
+    for (let i = 0; i < m.maxHp; i += 1) {
+      const px = x - (m.maxHp * 7 * k) / 2 + i * 7 * k;
+      g.fillStyle = i < m.hp ? '#e0344a' : '#3a2a44';
+      g.fillRect(px, cy - bh / 2 - 15 * k, 6 * k, 3 * k);
+      g.strokeStyle = OUT; g.lineWidth = 1; g.strokeRect(px, cy - bh / 2 - 15 * k, 6 * k, 3 * k);
+    }
+  }
+  g.restore();
+};
+
+const backOut = (u) => { const x = Math.min(1, Math.max(0, u)) - 1; return 1 + 2.70158 * x * x * x + 1.70158 * x * x; };
+
+// A big power-up title in the style of Zombie Tsunami: a slanted dark band with speed lines, and chrome 3D lettering that zooms in.
+// o: { rx, ry, rw, rh, k, age (ms since it started), title, tag (small orange word), sub (small line under the band) }
+export const drawBanner = (g, o) => {
+  const { rx, ry, rw, rh, k, age, title, tag, sub } = o;
+  const LIFE = 2100;
+  if (age < 0 || age > LIFE) return;
+  const open = Math.min(1, age / 140);
+  const pop = backOut(age / 300);
+  const out = age > 1750 ? (age - 1750) / (LIFE - 1750) : 0;
+  const cx = rx + rw / 2 - out * out * rw * 1.3; // slides away at the end
+  const cy = ry + rh * 0.4;
+  const bandH = rh * 0.34;
+  const W = rw * 1.3;
+  const fam = '"Geist Mono", ui-monospace, monospace';
+  g.save();
+  g.beginPath(); g.rect(rx, ry, rw, rh); g.clip();
+  g.fillStyle = `rgba(10,0,10,${0.4 * Math.min(1, age / 120) * (1 - out)})`; g.fillRect(rx, ry, rw, rh);
+  g.translate(cx, cy); g.rotate(-0.11); g.scale(1, open);
+  const top = -bandH / 2; const bot = bandH / 2;
+  const edge = () => { g.beginPath(); g.moveTo(-W, top + 0.07 * bandH); g.lineTo(W, top - 0.07 * bandH); g.lineTo(W, bot + 0.03 * bandH); g.lineTo(-W, bot - 0.05 * bandH); g.closePath(); };
+  edge();
+  const bg = g.createLinearGradient(0, top, 0, bot);
+  bg.addColorStop(0, 'rgba(18,6,30,0.95)'); bg.addColorStop(0.5, 'rgba(78,22,36,0.93)'); bg.addColorStop(1, 'rgba(18,6,30,0.95)');
+  g.fillStyle = bg; g.fill();
+  g.save(); edge(); g.clip();
+  g.lineCap = 'round';
+  for (let i = 0; i < 32; i += 1) { // speed lines rushing through the band
+    const y = top + ((i * 0.754877) % 1) * bandH;
+    const len = (0.18 + ((i * 7) % 5) * 0.09) * rw;
+    const x = W - ((i * 0.31 + age * (0.0009 + (i % 4) * 0.0004)) % 1) * (2 * W + len);
+    g.strokeStyle = `rgba(255,255,255,${0.16 + ((i % 3) / 2) * 0.28})`;
+    g.lineWidth = (1 + (i % 3) * 0.8) * k;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + len, y); g.stroke();
+  }
+  g.restore();
+  g.strokeStyle = '#ff5a48'; g.lineWidth = 2.5 * k;
+  g.beginPath(); g.moveTo(-W, top + 0.07 * bandH); g.lineTo(W, top - 0.07 * bandH); g.moveTo(-W, bot - 0.05 * bandH); g.lineTo(W, bot + 0.03 * bandH); g.stroke();
+
+  // chrome lettering
+  g.save();
+  g.font = `900 100px ${fam}`;
+  const m100 = g.measureText(title).width;
+  const fs = Math.min(100 * ((rw * 0.8) / m100), bandH * 0.78);
+  g.font = `900 ${fs}px ${fam}`;
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.transform(1, 0, -0.2, 1, 0, 0); // slant
+  const sc = 1 + 1.7 * (1 - pop) * (1 - pop) * (pop < 1 ? 1 : 0);
+  g.scale(sc, sc);
+  g.globalAlpha = Math.min(1, age / 80);
+  const depth = Math.max(4, Math.round(fs * 0.11));
+  for (let d = depth; d >= 1; d -= 1) { g.fillStyle = d > depth * 0.5 ? '#07163f' : '#0c2a73'; g.fillText(title, d * 0.55, d * 0.9); }
+  g.lineWidth = Math.max(4, fs * 0.09); g.strokeStyle = '#07163f'; g.strokeText(title, 0, 0);
+  const ch = g.createLinearGradient(0, -fs * 0.5, 0, fs * 0.5);
+  ch.addColorStop(0, '#ffffff'); ch.addColorStop(0.38, '#a9e2ff'); ch.addColorStop(0.5, '#3d86ea');
+  ch.addColorStop(0.62, '#1b3fa3'); ch.addColorStop(0.82, '#6fc8ff'); ch.addColorStop(1, '#eaf9ff');
+  g.fillStyle = ch; g.fillText(title, 0, 0);
+  if (tag) { // the small orange word in the corner (like SUPER on Super Ninja)
+    g.save();
+    g.translate(-(m100 * fs) / 200 + fs * 0.15, -fs * 0.56); g.rotate(-0.1);
+    g.font = `900 ${fs * 0.3}px ${fam}`; g.textAlign = 'left';
+    g.lineWidth = Math.max(3, fs * 0.06); g.strokeStyle = '#5a1400'; g.strokeText(tag, 0, 0);
+    g.fillStyle = '#ffb000'; g.fillText(tag, 0, 0);
+    g.restore();
+  }
+  g.restore();
+  if (sub && age > 250) {
+    g.font = `700 ${Math.round(11 * k)}px ${fam}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 3; g.lineJoin = 'round'; g.strokeStyle = 'rgba(14,8,24,0.95)'; g.strokeText(sub, 0, bot + 14 * k);
+    g.fillStyle = '#f4e9cc'; g.fillText(sub, 0, bot + 14 * k);
+  }
+  g.restore();
+};
+
+// White speed lines rushing past the room while I sprint (dir = the way I run, px/py = where I am on screen).
+export const drawRunLines = (g, o) => {
+  const { rx, ry, rw, rh, k, t, dir, px, py, amt } = o;
+  const len = Math.hypot(dir.x, dir.y) || 1;
+  const ux = dir.x / len; const uy = dir.y / len;
+  const vx = -uy; const vy = ux;
+  const R = Math.hypot(rw, rh);
+  const cx = rx + rw / 2; const cy = ry + rh / 2;
+  g.save();
+  g.beginPath(); g.rect(rx, ry, rw, rh); g.clip();
+  g.lineCap = 'round';
+  for (let i = 0; i < 26; i += 1) {
+    const v = (((i * 0.618034) % 1) - 0.5) * R;
+    const u = (i * 0.371 + t * 0.0012 * (0.8 + (i % 5) * 0.2)) % 1;
+    const along = (0.5 - u) * R;
+    const x0 = cx + ux * along + vx * v;
+    const y0 = cy + uy * along + vy * v;
+    const fade = Math.max(0, Math.min(1, (Math.hypot(x0 - px, y0 - py) - 70 * k) / (90 * k)));
+    if (fade > 0) {
+      const L = (34 + (i % 4) * 22) * k;
+      const gr = g.createLinearGradient(x0, y0, x0 + ux * L, y0 + uy * L);
+      gr.addColorStop(0, `rgba(255,255,255,${0.5 * amt * fade})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.strokeStyle = gr; g.lineWidth = (1.2 + (i % 3) * 0.7) * k;
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + ux * L, y0 + uy * L); g.stroke();
+    }
+  }
+  g.restore();
+};
+
 // Draws the whole room into the box (rx, ry, rw, rh). The caller has already clipped to the box.
+// Extra inputs: s.monsters (roaming monsters), s.focus ({ mx, my, z, amt }: darkens everything but a spot, used by the choke).
+// Extra person fields: dir ({x, y}, which way a runner runs), grip (id of the victim this person is choking), choked (true for the victim).
 // s: { rx, ry, rw, rh, cam, vcols, vrows, t, light, fx:[{x,y,age,kind:'slam'|'ko'|'hit'}], people:[{id,mx,my,moving,run,z,rot,armsUp,stars,stance,facing,jab,jabSide,seed,self,avatar,name,head}] }
 export const renderWorld = (g, art, s) => {
   const { rx, ry, rw, rh, cam, t, people } = s;
@@ -565,8 +802,21 @@ export const renderWorld = (g, art, s) => {
   });
   const list = people.map((p) => ({ ...p, sx: sx(p.mx), sy: sy(p.my) }));
   list.forEach((p) => {
+    if (p.run && p.moving && p.dir && !p.z) drawables.push({ y: p.sy - 0.5, draw: () => runTrail(g, p, k, t) }); // white speed lines behind a sprinter
     drawables.push({ y: p.sy, draw: () => person(g, p, k, t) });
-    lights.push({ x: p.sx, y: p.sy - 10 * k, r: p.self ? 5.4 : 2.8, a: p.self ? 0.92 : 0.8, c: '255,205,140', warm: p.self ? 0.1 : 0.05, i: 0 });
+    const hot = p.grip || p.choked; // the two in a choke are lit up brightly so you can see them
+    lights.push({ x: p.sx, y: p.sy - 10 * k, r: hot ? 6.5 : p.self ? 5.4 : 2.8, a: hot ? 1 : p.self ? 0.92 : 0.8, c: hot ? '255,130,130' : '255,205,140', warm: hot ? 0.18 : p.self ? 0.1 : 0.05, i: 0 });
+  });
+  list.forEach((p) => {
+    if (!p.grip) return;
+    const v = list.find((o) => o.id === p.grip);
+    if (v) drawables.push({ y: Math.max(p.sy, v.sy) + 0.5, draw: () => grip(g, p, v, k, t) });
+  });
+  (s.monsters || []).forEach((m) => {
+    const mm = { ...m, sx: sx(m.mx), sy: sy(m.my) };
+    if (!inBox(mm.sx - 2 * T, mm.sy - 2 * T, 4 * T, 4 * T)) return;
+    drawables.push({ y: mm.sy, draw: () => monster(g, mm, k, t) });
+    if (!m.down) lights.push({ x: mm.sx, y: mm.sy - 8 * k, r: 2.4, a: 0.7, c: MON_GLOW[m.type % MON_GLOW.length], warm: 0.14, i: m.seed * 5 });
   });
   drawables.sort((a, b) => a.y - b.y);
   drawables.forEach((d) => d.draw());
@@ -614,6 +864,30 @@ export const renderWorld = (g, art, s) => {
   const vg = g.createRadialGradient(rx + rw / 2, ry + rh / 2, rh * 0.4, rx + rw / 2, ry + rh / 2, Math.max(rw, rh) * 0.72);
   vg.addColorStop(0, 'rgba(5,2,12,0)'); vg.addColorStop(1, 'rgba(5,2,12,0.55)');
   g.fillStyle = vg; g.fillRect(rx, ry, rw, rh);
+
+  // choke focus: everything except the two fighters goes dark and red, with lines bursting from the throat
+  if (s.focus && s.focus.amt > 0.01) {
+    const f = s.focus;
+    const fx0 = sx(f.mx); const fy0 = sy(f.my) - 14 * k - (f.z || 0) * 40 * k;
+    const dark = g.createRadialGradient(fx0, fy0, 1.2 * T, fx0, fy0, 4.6 * T);
+    dark.addColorStop(0, 'rgba(25,0,10,0)'); dark.addColorStop(1, `rgba(25,0,10,${0.72 * f.amt})`);
+    g.fillStyle = dark; g.fillRect(rx, ry, rw, rh);
+    const pulse = 0.65 + 0.35 * Math.sin(t * 0.02);
+    g.globalCompositeOperation = 'lighter';
+    const glow = g.createRadialGradient(fx0, fy0, 0, fx0, fy0, 2.6 * T);
+    glow.addColorStop(0, `rgba(255,50,70,${0.4 * f.amt * pulse})`); glow.addColorStop(1, 'rgba(255,50,70,0)');
+    g.fillStyle = glow; g.fillRect(fx0 - 3 * T, fy0 - 3 * T, 6 * T, 6 * T);
+    g.globalCompositeOperation = 'source-over';
+    g.lineCap = 'round';
+    for (let i = 0; i < 16; i += 1) {
+      const ang = (i / 16) * Math.PI * 2 + t * 0.0006;
+      const ph = (t * 0.004 + i * 0.37) % 1;
+      const r0 = (0.7 + ph * 1.2) * T; const r1 = r0 + (0.35 + (i % 3) * 0.12) * T;
+      g.strokeStyle = i % 2 ? `rgba(255,70,80,${(1 - ph) * 0.8 * f.amt})` : `rgba(255,255,255,${(1 - ph) * 0.7 * f.amt})`;
+      g.lineWidth = (1 + (i % 3) * 0.6) * k;
+      g.beginPath(); g.moveTo(fx0 + Math.cos(ang) * r0, fy0 + Math.sin(ang) * r0 * 0.8); g.lineTo(fx0 + Math.cos(ang) * r1, fy0 + Math.sin(ang) * r1 * 0.8); g.stroke();
+    }
+  }
 
   // slam impacts: a shock ring, dust, a white flash and the word SLAM!, drawn over the darkness so they pop
   (s.fx || []).forEach((f) => {

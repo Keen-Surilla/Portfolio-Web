@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import './CommunityGame.css';
 import { chatClient } from '../utils/communitySupabase';
 import { avatarSvg, AVATAR_COUNT } from './avatars';
-import { makeArt, renderWorld } from '../utils/gameArt';
+import { makeArt, renderWorld, drawBanner, drawRunLines } from '../utils/gameArt';
 
 // The room is a fixed-size box (in tiles). Everybody sees the same room and nobody can leave it.
 const VCOLS = 15;    // the box you look through, in tiles (stays this size)
@@ -15,10 +15,19 @@ const JUMP_MS = 600;   // Space
 const JUMP_H = 0.8;    // how high a jump goes, in tiles
 const NEAR = 1.7;      // how close (tiles) you must be to someone to attack them
 const SLAM_CD = 4000;  // wait between your own attacks
+const CHOKE_CD = 15000; // the ultimate (Q): wait between chokes
+const CHOKE_DUR = 9100; // how long a choke lasts, in ms
 const SEND_MS = 200; // position updates per player: 5 per second
 const R = 0.3;       // player radius in tiles
 const BUBBLE_MS = 7000;
 const MAX_TEXT = 80;
+
+// Roaming monsters (they live on your own screen: other visitors do not see them)
+const MON_N = 5;          // how many are alive at once
+const MON_HP = 3;         // hits to kill one
+const MON_SPEED = 1.1;    // tiles per second
+const MON_RESPAWN = 5000; // ms until a dead one comes back somewhere else
+const PUNCH_CD = 380;     // wait between your hits on a monster (E)
 
 const WALL = 2;      // the brick wall along the top of the map, in tiles
 
@@ -159,6 +168,25 @@ const playPunch = (a) => {
   src.start(t); src.stop(t + 0.07);
 };
 
+// The choke: a low, rasping noise while the victim is held, ending in a wet thump.
+const playChoke = (a) => {
+  if (!a || a.ctx.state !== 'running') return;
+  const t = a.ctx.currentTime;
+  const src = a.ctx.createBufferSource();
+  src.buffer = a.buf;
+  src.loop = true;
+  const filter = a.ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(900, t);
+  filter.frequency.exponentialRampToValueAtTime(180, t + 1.8);
+  const gain = a.ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(0.3, t + 0.35);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 1.9);
+  src.connect(filter); filter.connect(gain); gain.connect(a.ctx.destination);
+  src.start(t); src.stop(t + 1.95);
+};
+
 // A stable number per player, so everybody's walk cycle is slightly different.
 const seedOf = (id) => {
   let h = 0;
@@ -183,10 +211,110 @@ const spawn = () => {
 const lerp = (a, b, u) => a + (b - a) * u;
 const ease = (u) => { const c = clamp(u, 0, 1); return c * c * (3 - 2 * c); };
 
+// Sprays blood droplets from a spot (x, y in tiles, z = height in tiles). They fall, then leave a stain on the floor.
+const spurt = (w, x, y, z, n, power) => {
+  for (let i = 0; i < n && w.blood.length < 220; i += 1) {
+    const ang = Math.random() * Math.PI * 2;
+    const sp = (0.4 + Math.random()) * power;
+    w.blood.push({
+      x, y, z,
+      vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp * 0.6,
+      vz: 1.5 + Math.random() * power * 1.5,
+      r: 0.04 + Math.random() * 0.05,
+    });
+  }
+};
+
+// ---- roaming monsters ----
+const freshMonster = (avoid, id) => {
+  let x = WCOLS / 2;
+  let y = WROWS / 2;
+  for (let i = 0; i < 80; i += 1) {
+    const cx = WCOLS * (0.06 + Math.random() * 0.88);
+    const cy = WALL + 1 + Math.random() * (WROWS - WALL - 2);
+    if (blocked(cx, cy)) continue;
+    if (avoid && Math.hypot(cx - avoid.x, cy - avoid.y) < 6) continue; // never pop up on top of me
+    x = cx; y = cy; break;
+  }
+  return {
+    id, x, y, tx: x, ty: y, kx: 0, ky: 0, wait: Math.random() * 1500,
+    type: Math.floor(Math.random() * 3), seed: Math.random() * 6.28,
+    hp: MON_HP, maxHp: MON_HP, face: Math.random() < 0.5 ? -1 : 1,
+    hitAt: -1e9, dieAt: null, moving: false,
+  };
+};
+
+const stepMonsters = (w, dt, t) => {
+  w.mons.forEach((m) => {
+    if (m.dieAt !== null) { // dead: wait, then come back somewhere else
+      if (t - m.dieAt > MON_RESPAWN) Object.assign(m, freshMonster(w.me, m.id));
+      return;
+    }
+    if (Math.abs(m.kx) > 0.05 || Math.abs(m.ky) > 0.05) { // knocked back by a hit
+      const nx = m.x + m.kx * dt;
+      const ny = m.y + m.ky * dt;
+      if (!blocked(nx, m.y)) m.x = nx;
+      if (!blocked(m.x, ny)) m.y = ny;
+      const decay = Math.max(0, 1 - dt * 7);
+      m.kx *= decay; m.ky *= decay;
+      m.moving = false;
+      return;
+    }
+    if (m.wait > 0) { m.wait -= dt * 1000; m.moving = false; return; }
+    const dx = m.tx - m.x;
+    const dy = m.ty - m.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.12) { // arrived: rest a moment, then pick a new spot nearby
+      m.wait = 600 + Math.random() * 1800;
+      m.moving = false;
+      for (let i = 0; i < 10; i += 1) {
+        const cx = clamp(m.x + (Math.random() - 0.5) * 8, 1, WCOLS - 1);
+        const cy = clamp(m.y + (Math.random() - 0.5) * 8, WALL + 0.8, WROWS - 1);
+        if (!blocked(cx, cy)) { m.tx = cx; m.ty = cy; break; }
+      }
+      return;
+    }
+    const sp = MON_SPEED * (m.type === 2 ? 1.4 : 1);
+    const nx = m.x + (dx / len) * sp * dt;
+    const ny = m.y + (dy / len) * sp * dt;
+    let moved = false;
+    if (!blocked(nx, m.y)) { m.x = nx; moved = true; }
+    if (!blocked(m.x, ny)) { m.y = ny; moved = true; }
+    if (!moved) { m.tx = m.x; m.ty = m.y; m.wait = 300; } // stuck on furniture: choose again
+    if (Math.abs(dx) > 0.05) m.face = dx > 0 ? 1 : -1;
+    m.moving = moved;
+  });
+};
+
+const hitMonster = (w, m, t) => {
+  m.hp -= 1;
+  m.hitAt = t;
+  const dx = m.x - w.me.x;
+  const dy = m.y - w.me.y;
+  const l = Math.hypot(dx, dy) || 1;
+  m.kx = (dx / l) * 6; m.ky = (dy / l) * 6;
+  m.face = dx > 0 ? -1 : 1; // turns to look at me
+  w.face = dx > 0 ? 1 : -1;
+  w.lastPunch = t; w.punchAt = t; w.punchSide *= -1;
+  if (m.hp <= 0) {
+    m.dieAt = t;
+    w.kills += 1;
+    w.fx.push({ x: m.x, y: m.y, at: t, kind: 'ko' });
+    spurt(w, m.x, m.y, 0.4, 14, 1.8);
+    w.shakeUntil = t + 300; w.shakeAmp = 6;
+    playSlam(w.audio);
+  } else {
+    w.fx.push({ x: m.x, y: m.y, at: t, kind: 'hit' });
+    spurt(w, m.x, m.y, 0.4, 5, 1.1);
+    w.shakeUntil = t + 150; w.shakeAmp = 2.5;
+    playPunch(w.audio);
+  }
+};
+
 const JAB_N = 6;                       // a flurry of six jabs
 const jabAt = (k) => 0.372 + 0.18 * k; // when jab number k lands (the last one is the knock-out punch)
 
-// Starts a fight move. `kind` is 'slam' or 'jab' (picked at random by the attacker).
+// Starts a fight move. `kind` is 'slam' or 'jab' (picked at random by the attacker), or 'choke' (the ultimate, key Q).
 // Every player runs the same animation from the same numbers, so everybody sees the same thing.
 // The ATTACKER runs up to the victim; the victim stays where they are until they get hit.
 const beginFight = (w, kind, a, v, ax, ay, vx, vy, now) => {
@@ -199,12 +327,13 @@ const beginFight = (w, kind, a, v, ax, ay, vx, vy, now) => {
   let py = len < 0.85 ? ay : vy - dy * 0.85;
   if (blocked(px, py)) { px = ax; py = ay; }
   // where the victim ends up
-  let fx = kind === 'slam' ? px + dx * 1.1 : vx + dx * 1.2;
-  let fy = kind === 'slam' ? py + dy * 1.1 : vy + dy * 1.2;
+  const thrown = kind === 'slam' || kind === 'choke'; // these two end with the victim thrown down in front of the attacker
+  let fx = thrown ? px + dx * 1.1 : vx + dx * 1.2;
+  let fy = thrown ? py + dy * 1.1 : vy + dy * 1.2;
   if (blocked(fx, fy)) { fx = vx; fy = vy; }
   w.slams.push({
-    kind, a, v, start: now, dur: kind === 'slam' ? 2600 : 3000,
-    ax, ay, vx, vy, px, py, fx, fy, dx, dy, sgn: dx >= 0 ? 1 : -1, hit: false, hits: 0,
+    kind, a, v, start: now, dur: kind === 'slam' ? 2600 : kind === 'choke' ? CHOKE_DUR : 3000,
+    ax, ay, vx, vy, px, py, fx, fy, dx, dy, sgn: dx >= 0 ? 1 : -1, hit: false, hits: 0, spurts: 0, banner: false,
   });
 };
 
@@ -221,6 +350,10 @@ const fightPose = (s, id, tt) => {
     if (s.kind === 'slam') { // arms go up to lift, then come down
       const up = tt < 0.95 ? ease((tt - 0.35) / 0.3) : tt < 1.1 ? 1 - ease((tt - 0.95) / 0.15) : 0;
       return { ...base, armsUp: up };
+    }
+    if (s.kind === 'choke') { // both arms stay up, holding the victim by the throat until they are thrown down
+      const up = tt < 2.5 ? ease((tt - 0.3) / 0.3) : tt < 2.65 ? 1 - ease((tt - 2.5) / 0.15) : 0;
+      return { ...base, armsUp: up * 0.9 };
     }
     let jab = 0;
     let side = -1;
@@ -251,6 +384,31 @@ const fightPose = (s, id, tt) => {
       return { ...POSE, mx: s.fx, my: s.fy, z: b < 0.25 ? 0.18 * Math.sin((Math.PI * b) / 0.25) : 0, rot: q, stars: tt > 1.3 };
     }
     const u = ease((tt - 2.15) / 0.4); // getting back up
+    return { ...POSE, mx: s.fx, my: s.fy, rot: q * (1 - u) };
+  }
+
+  if (s.kind === 'choke') {
+    const H = 1.0;
+    const hx = s.px + s.dx * 0.55; // where they are held: right in front of the attacker's hands
+    const hy = s.py + s.dy * 0.55;
+    if (tt < 0.3) return { ...POSE, mx: s.vx, my: s.vy };
+    if (tt < 0.75) { // grabbed by the throat and lifted
+      const u = ease((tt - 0.3) / 0.45);
+      return { ...POSE, mx: lerp(s.vx, hx, u), my: lerp(s.vy, hy, u), z: H * u, armsUp: 0.5 * u };
+    }
+    if (tt < 2.5) { // held in the air, kicking and shaking
+      const sh = Math.sin(tt * 30);
+      return { ...POSE, mx: hx + s.dy * sh * 0.02, my: hy - s.dx * sh * 0.02, z: H + Math.sin(tt * 18) * 0.04, rot: sh * 0.12, armsUp: 0.45 + 0.35 * Math.abs(Math.sin(tt * 22)) };
+    }
+    if (tt < 2.65) { // thrown down
+      const u = (tt - 2.5) / 0.15;
+      const u2 = u * u;
+      return { ...POSE, mx: lerp(hx, s.fx, u2), my: lerp(hy, s.fy, u2), z: H * (1 - u2), rot: q * u2, armsUp: 0.5 * (1 - u) };
+    }
+    if (tt < 3.7) { // lying there, dizzy
+      return { ...POSE, mx: s.fx, my: s.fy, rot: q, stars: tt > 2.85 };
+    }
+    const u = ease((tt - 3.7) / 0.4); // getting back up
     return { ...POSE, mx: s.fx, my: s.fy, rot: q * (1 - u) };
   }
 
@@ -343,11 +501,26 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
       slamBy: new Map(), // who slammed last (stops spam from other visitors)
       fx: [],            // impact effects
       lastSlam: -1e9,
+      lastChoke: -1e9,   // when I last used the ultimate
+      ultBy: new Map(),  // who choked last (stops spam from other visitors)
+      blood: [],         // blood droplets in the air
+      stains: [],        // blood on the floor
+      banner: null,      // the big "CHOKE!" banner: { at, sub }
       shakeUntil: 0,
       shakeAmp: 0,
       target: null,      // the visitor close enough to slam, if any
       wantJump: false,
       wantSlam: false,
+      wantChoke: false,
+      dir: { x: 1, y: 0 }, // the way I last moved (speed lines and the lean follow it)
+      runAmt: 0,           // 0 to 1: how strongly the sprint effects show
+      mons: [],            // the roaming monsters
+      monTarget: null,     // the monster close enough to hit, if any
+      kills: 0,
+      lastPunch: -1e9,
+      punchAt: -1e9,
+      punchSide: 1,
+      face: 1,
     };
   }
   const [focused, setFocused] = useState(false);
@@ -368,6 +541,7 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
     if (!active || !wide) return;
     const w = world.current;
     if (!w.me) w.me = spawn();
+    if (!w.mons.length) w.mons = Array.from({ length: MON_N }, (_, i) => freshMonster(w.me, i));
   }, [active, wide]);
 
   // Live connection: who is here (presence), where they are and what they say (broadcast). Nothing is saved.
@@ -408,14 +582,19 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
       if (a === v || !w.others.has(a) || (v !== w.id && !w.others.has(v))) return;
       if (w.slams.some((q) => q.a === a || q.v === a || q.a === v || q.v === v)) return; // somebody is already busy
       const now = performance.now();
+      const kind = payload.k === 'jab' ? 'jab' : payload.k === 'choke' ? 'choke' : 'slam';
       if (now - (w.slamBy.get(a) || -1e9) < 1500) return;
+      if (kind === 'choke') {
+        if (now - (w.ultBy.get(a) || -1e9) < CHOKE_CD * 0.6) return; // an ultimate can't be spammed
+        w.ultBy.set(a, now);
+      }
       w.slamBy.set(a, now);
       const ax = clamp(num(payload.ax, 0), 0, WCOLS);
       const ay = clamp(num(payload.ay, 0), 0, WROWS);
       // if I'm the one being hit, my own position is the truth
       const vx = v === w.id && w.me ? w.me.x : clamp(num(payload.vx, ax), 0, WCOLS);
       const vy = v === w.id && w.me ? w.me.y : clamp(num(payload.vy, ay), 0, WROWS);
-      beginFight(w, payload.k === 'jab' ? 'jab' : 'slam', a, v, ax, ay, vx, vy, now);
+      beginFight(w, kind, a, v, ax, ay, vx, vy, now);
     });
 
     channel.on('broadcast', { event: 'say' }, ({ payload }) => {
@@ -540,6 +719,7 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
         const locked = w.slams.some((q) => q.a === w.id || q.v === w.id); // can't walk during a slam
         if (locked) { dx = 0; dy = 0; }
         if (dx && dy) { dx *= 0.7071; dy *= 0.7071; }
+        if (dx || dy) w.dir = { x: dx, y: dy };
         const running = w.keys.has('run');
         const speed = running ? SPEED_RUN : SPEED;
         const px = me.x;
@@ -582,21 +762,39 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
 
         // Attack (E): only possible when somebody is close enough, so the prompt only shows then
         w.target = null;
-        if (!locked && t - w.lastSlam > SLAM_CD) {
-          let best = NEAR;
+        w.monTarget = null;
+        const slamReady = t - w.lastSlam > SLAM_CD;
+        const chokeReady = t - w.lastChoke > CHOKE_CD;
+        let best = NEAR;
+        if (!locked && (slamReady || chokeReady)) {
           w.others.forEach((p, id) => {
             if (w.slams.some((q) => q.a === id || q.v === id)) return;
             const dd = Math.hypot(p.x * WCOLS - me.x, p.y * WROWS - me.y);
             if (dd < best) { best = dd; w.target = id; }
           });
         }
-        if (w.wantSlam && w.target) {
+        // The nearest living monster in reach. E hits it (quick hits, unlike the slow slam on visitors).
+        let bestM = NEAR;
+        if (!locked) {
+          w.mons.forEach((m) => {
+            if (m.dieAt !== null) return;
+            const dd = Math.hypot(m.x - me.x, m.y - me.y);
+            if (dd < bestM) { bestM = dd; w.monTarget = m; }
+          });
+        }
+        if (w.wantSlam && w.monTarget && (!w.target || bestM < best) && t - w.lastPunch > PUNCH_CD) {
+          hitMonster(w, w.monTarget, t);
+          w.wantSlam = false;
+        }
+        const useChoke = w.wantChoke && chokeReady;
+        if ((useChoke || (w.wantSlam && slamReady)) && w.target) {
           const p = w.others.get(w.target);
           const vx = p.x * WCOLS;
           const vy = p.y * WROWS;
-          const kind = Math.random() < 0.5 ? 'slam' : 'jab'; // the move is random
+          const kind = useChoke ? 'choke' : Math.random() < 0.5 ? 'slam' : 'jab'; // E is random, Q is always the choke
           beginFight(w, kind, w.id, w.target, me.x, me.y, vx, vy, t);
           w.lastSlam = t;
+          if (useChoke) w.lastChoke = t;
           if (w.channel && w.subscribed) {
             w.channel.send({
               type: 'broadcast',
@@ -607,6 +805,7 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
           w.target = null;
         }
         w.wantSlam = false;
+        w.wantChoke = false;
       } else {
         w.target = null;
       }
@@ -614,6 +813,7 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
       // Ease other players toward where they last said they were
       const follow = Math.min(1, dt * 10);
       w.others.forEach((p) => { p.x += (p.tx - p.x) * follow; p.y += (p.ty - p.y) * follow; });
+      stepMonsters(w, dt, t);
 
       // Fights in progress: the impacts (shake, sparks, sound), and putting everybody where they ended up
       const settle = (id, x, y) => {
@@ -636,6 +836,26 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
             w.shakeUntil = t + 350; w.shakeAmp = 7;
             playSlam(w.audio);
           }
+        } else if (q.kind === 'choke') {
+          if (!q.banner && tt >= 0.3) { // the banner zooms in as the grab starts
+            q.banner = true;
+            const nameOf = (id) => (id === w.id ? identity.current.name : (w.others.get(id) || {}).name) || 'guest';
+            w.banner = { at: t, sub: `${nameOf(q.a)} chokes ${nameOf(q.v)}` };
+            playChoke(w.audio);
+          }
+          while (q.spurts < 8 && tt >= 0.9 + 0.2 * q.spurts) { // blood spurts while they are held
+            const pv = fightPose(q, q.v, tt);
+            spurt(w, pv.mx, pv.my, pv.z + 0.7, 7, 1.6);
+            w.shakeUntil = t + 160; w.shakeAmp = 2.5;
+            q.spurts += 1;
+          }
+          if (!q.hit && tt >= 2.65) { // thrown down: the biggest splash
+            q.hit = true;
+            w.fx.push({ x: q.fx, y: q.fy, at: t, kind: 'slam' });
+            spurt(w, q.fx, q.fy, 0.3, 26, 2.6);
+            w.shakeUntil = t + 350; w.shakeAmp = 9;
+            playSlam(w.audio);
+          }
         } else {
           while (q.hits < JAB_N && tt >= jabAt(q.hits)) {
             const pv = fightPose(q, q.v, tt);
@@ -652,6 +872,20 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
         return false;
       });
       w.fx = w.fx.filter((f) => t - f.at < 1000);
+
+      // Blood: droplets fall, then become stains on the floor that fade out
+      w.blood = w.blood.filter((b) => {
+        b.vz -= 9 * dt;
+        b.z += b.vz * dt; b.x += b.vx * dt; b.y += b.vy * dt;
+        if (b.z > 0) return true;
+        if (w.stains.length < 140) w.stains.push({ x: b.x, y: b.y, r: b.r * (0.7 + Math.random() * 0.9), at: t });
+        return false;
+      });
+      w.stains = w.stains.filter((s) => t - s.at < 9000);
+
+      // How strongly the sprint effects show (fades in and out smoothly)
+      const sprinting = !!(me && myName) && !!w.meMoving && w.keys.has('run');
+      w.runAmt += ((sprinting ? 1 : 0) - w.runAmt) * Math.min(1, dt * 8);
 
       // ---- Camera: follows me inside the big map ----
       const tcx = me ? clamp(me.x - VCOLS / 2, 0, WCOLS - VCOLS) : (WCOLS - VCOLS) / 2;
@@ -682,25 +916,94 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
         const q = w.slams.find((o) => o.a === id || o.v === id);
         const ps = q ? fightPose(q, id, (t - q.start) / 1000) : null;
         const base = ps || { mx: mx0, my: my0, z: jumpZ(jumpAt), rot: 0, armsUp: 0, stars: false };
-        return { ...extra, ...base, id, seed: seedOf(id), x: sx(base.mx), y: sy(base.my) };
+        const out = { ...extra, ...base, id, seed: seedOf(id), x: sx(base.mx), y: sy(base.my) };
+        if (q) {
+          const tq = (t - q.start) / 1000;
+          if (ps && ps.run) out.dir = { x: q.dx, y: q.dy }; // the attacker dashes in
+          if (q.kind === 'choke' && tq >= 0.3 && tq < 2.5) { // while held: both are lit up and the arms reach the throat
+            if (id === q.a) out.grip = q.v;
+            if (id === q.v) out.choked = true;
+          }
+        }
+        return out;
       };
-      const people = Array.from(w.others.entries()).map(([id, p]) => mkPerson(id, p.x * WCOLS, p.y * WROWS, p.jumpAt || -1e9, {
-        moving: Math.abs(p.tx - p.x) * WCOLS > 0.03 || Math.abs(p.ty - p.y) * WROWS > 0.03,
-        run: !!p.run, name: p.name, avatar: p.avatar, head: imageFor(p.avatar), self: false,
-      }));
+      const people = Array.from(w.others.entries()).map(([id, p]) => {
+        const ddx = (p.tx - p.x) * WCOLS;
+        const ddy = (p.ty - p.y) * WROWS;
+        if (Math.hypot(ddx, ddy) > 0.03) p.dir = { x: ddx, y: ddy }; // the way they are running
+        return mkPerson(id, p.x * WCOLS, p.y * WROWS, p.jumpAt || -1e9, {
+          moving: Math.abs(p.tx - p.x) * WCOLS > 0.03 || Math.abs(p.ty - p.y) * WROWS > 0.03,
+          run: !!p.run, dir: p.dir, name: p.name, avatar: p.avatar, head: imageFor(p.avatar), self: false,
+        });
+      });
       if (me && myName) {
         people.push(mkPerson(w.id, me.x, me.y, w.jumpAt, {
-          moving: !!w.meMoving, run: !!w.meMoving && w.keys.has('run'), name: myName, avatar: myAvatar, head: imageFor(myAvatar), self: true,
+          moving: !!w.meMoving, run: !!w.meMoving && w.keys.has('run'), dir: w.dir, name: myName, avatar: myAvatar, head: imageFor(myAvatar), self: true,
+          // fists up and a punch while I am hitting a monster
+          stance: t - w.punchAt < 260, facing: w.face, jab: t - w.punchAt < 260 ? Math.sin((Math.PI * (t - w.punchAt)) / 260) : 0, jabSide: w.punchSide,
         }));
       }
 
       // The dungeon itself (floor, walls, torches, furniture, heroes, lighting) is painted by gameArt.js, clipped to the box
       ctx.save();
       ctx.beginPath(); ctx.rect(rx, ry, rw, rh); ctx.clip();
+
+      // A choke zooms the view in on the victim (the box itself stays the same size)
+      const zq = w.slams.find((o) => o.kind === 'choke');
+      const zp = zq && people.find((o) => o.id === zq.v);
+      let focus = null;
+      ctx.save();
+      if (zp) {
+        const tz = (t - zq.start) / 1000;
+        // everything but the two fighters goes dark and red while the choke lasts
+        focus = { mx: zp.mx, my: zp.my, z: zp.z, amt: ease(tz / 0.4) * (1 - ease((tz - 2.7) / 0.5)) };
+        const zoom = 1 + 0.3 * (tz < 2.6 ? ease((tz - 0.2) / 0.5) : 1 - ease((tz - 2.6) / 0.5));
+        const zx = clamp(zp.x, rx, rx + rw);
+        const zy = clamp(zp.y - 30 * k, ry, ry + rh);
+        ctx.translate(zx, zy); ctx.scale(zoom, zoom); ctx.translate(-zx, -zy);
+      }
+      const monsters = w.mons.map((m) => ({
+        mx: m.x, my: m.y, face: m.face, type: m.type, seed: m.seed, hp: m.hp, maxHp: m.maxHp,
+        hurt: Math.max(0, 1 - (t - m.hitAt) / 220),
+        dead: m.dieAt === null ? 0 : ease((t - m.dieAt) / 900),
+        down: m.dieAt !== null, moving: m.moving,
+      }));
       renderWorld(ctx, art, {
-        rx, ry, rw, rh, cam: view, vcols: VCOLS, vrows: VROWS, t, light, people,
+        rx, ry, rw, rh, cam: view, vcols: VCOLS, vrows: VROWS, t, light, people, monsters, focus,
         fx: w.fx.map((f) => ({ x: f.x, y: f.y, age: (t - f.at) / 1000, kind: f.kind })),
       });
+
+      // White speed lines rushing past the room while I sprint
+      const meP = people.find((o) => o.self);
+      if (meP && w.runAmt > 0.02) {
+        drawRunLines(ctx, { rx, ry, rw, rh, k, t, dir: w.dir, px: meP.x, py: meP.y, amt: w.runAmt });
+      }
+
+      // Blood on the floor, then droplets in the air
+      w.stains.forEach((s) => {
+        const a = Math.min(1, (9000 - (t - s.at)) / 2500) * 0.8;
+        ctx.globalAlpha = a;
+        ctx.fillStyle = '#6e0b15';
+        ctx.beginPath();
+        ctx.ellipse(sx(s.x), sy(s.y), s.r * T * 1.7, s.r * T * 0.9, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+      w.blood.forEach((b) => {
+        ctx.fillStyle = '#c4101f';
+        ctx.beginPath();
+        ctx.arc(sx(b.x), sy(b.y) - b.z * T * 1.1, Math.max(1.5, b.r * T), 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.restore();
+
+      // The power-up banner (Zombie Tsunami style): chrome lettering zooms in on a slanted band with speed lines
+      const bn = w.banner;
+      if (bn) {
+        if (t - bn.at > 2100) w.banner = null;
+        else drawBanner(ctx, { rx, ry, rw, rh, k, age: t - bn.at, title: 'CHOKE!', tag: 'ULTIMATE', sub: bn.sub });
+      }
+      ctx.textBaseline = 'alphabetic';
       ctx.restore();
 
       // Soft edges: the box fades out at its sides
@@ -749,7 +1052,7 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
       if (w.target) {
         const p = people.find((o) => o.id === w.target);
         if (p && p.x > rx && p.x < rx + rw && p.y > ry && p.y < ry + rh) {
-          const label = '[E] ATTACK';
+          const label = t - w.lastChoke > CHOKE_CD ? '[E] ATTACK · [Q] CHOKE' : '[E] ATTACK';
           ctx.font = `${Math.round(10 * Math.max(0.9, k))}px "Geist Mono", ui-monospace, monospace`;
           const pw = ctx.measureText(label).width + 16;
           const px = clamp(p.x - pw / 2, rx + 2, rx + rw - pw - 2);
@@ -762,6 +1065,54 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
           ctx.textAlign = 'center';
           ctx.fillText(label, px + pw / 2, py + 13);
         }
+      }
+
+      // Ultimate meter: shows when the choke is ready
+      if (me && myName) {
+        const wait = CHOKE_CD - (t - w.lastChoke);
+        const label = wait <= 0 ? 'ULT [Q] READY' : `ULT ${Math.ceil(wait / 1000)}s`;
+        ctx.font = `${Math.round(10 * Math.max(0.9, k))}px "Geist Mono", ui-monospace, monospace`;
+        const lw = ctx.measureText(label).width + 14;
+        ctx.fillStyle = 'rgba(23,15,34,0.85)';
+        ctx.strokeStyle = wait <= 0 ? '#ff3b4a' : '#5a4a6a';
+        ctx.lineWidth = 1.5;
+        roundRect(ctx, rx + rw - lw - 8, ry + rh - 26, lw, 18, 6); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = wait <= 0 ? '#ff3b4a' : '#9a8aaa';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, rx + rw - lw / 2 - 8, ry + rh - 13);
+      }
+
+      // "[E] HIT" over a monster in reach, and the kill count
+      if (me && myName) {
+        const m = w.monTarget;
+        if (m && !w.target) {
+          const mx = sx(m.x);
+          const my = sy(m.y);
+          if (mx > rx && mx < rx + rw && my > ry && my < ry + rh) {
+            const label = '[E] HIT';
+            ctx.font = `${Math.round(10 * Math.max(0.9, k))}px "Geist Mono", ui-monospace, monospace`;
+            const pw = ctx.measureText(label).width + 16;
+            const px = clamp(mx - pw / 2, rx + 2, rx + rw - pw - 2);
+            const py = Math.max(ry + 2, my - 44 * k + Math.sin(t * 0.006) * 2);
+            ctx.fillStyle = '#170f22';
+            ctx.strokeStyle = '#ffd76a';
+            ctx.lineWidth = 1.5;
+            roundRect(ctx, px, py, pw, 19, 6); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#ffd76a';
+            ctx.textAlign = 'center';
+            ctx.fillText(label, px + pw / 2, py + 13);
+          }
+        }
+        const kl = `SLAIN ${w.kills}`;
+        ctx.font = `${Math.round(10 * Math.max(0.9, k))}px "Geist Mono", ui-monospace, monospace`;
+        const kw = ctx.measureText(kl).width + 14;
+        ctx.fillStyle = 'rgba(23,15,34,0.85)';
+        ctx.strokeStyle = '#5a4a6a';
+        ctx.lineWidth = 1.5;
+        roundRect(ctx, rx + 8, ry + rh - 26, kw, 18, 6); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#9a8aaa';
+        ctx.textAlign = 'center';
+        ctx.fillText(kl, rx + 8 + kw / 2, ry + rh - 13);
       }
 
       raf = requestAnimationFrame(frame);
@@ -785,6 +1136,11 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
     if (key === ' ' || key === 'spacebar') { // jump
       e.preventDefault();
       if (down && !e.repeat && identity.current.name) world.current.wantJump = true;
+      return;
+    }
+    if (key === 'q') { // the ultimate: choke
+      e.preventDefault();
+      if (down && !e.repeat && identity.current.name) world.current.wantChoke = true;
       return;
     }
     if (key === 'e') { // slam
@@ -838,7 +1194,7 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
         ref={canvasRef}
         className={`game-canvas${focused ? '' : ' is-blurred'}`}
         tabIndex={0}
-        aria-label="Roaming room: click, then use WASD or the arrow keys, Shift to run, Space to jump, E to attack someone nearby"
+        aria-label="Roaming room: click, then use WASD or the arrow keys, Shift to run, Space to jump, E to attack someone nearby or hit a monster, Q for the choke ultimate"
         onMouseDown={handleDown}
         onMouseMove={handleMove}
         onKeyDown={(e) => setKey(e, true)}
@@ -848,7 +1204,7 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
       />
       <div className="game-head" style={{ top: layout.top - 34, right: layout.right }}>
         <span>{online} online</span>
-        <span>wasd move · shift run · space jump · e attack</span>
+        <span>wasd move · shift run · space jump · e attack / hit monsters · q choke</span>
       </div>
       {coarse && (
         <div className="game-touch" style={{ top: layout.top + layout.h + 8, right: layout.right, width: layout.w }} onMouseDown={(e) => e.preventDefault()}>
@@ -861,6 +1217,7 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
           <div className="game-acts">
             <button type="button" onPointerDown={tap('wantJump')}>jump</button>
             <button type="button" onPointerDown={tap('wantSlam')}>attack</button>
+            <button type="button" onPointerDown={tap('wantChoke')}>choke</button>
           </div>
         </div>
       )}
