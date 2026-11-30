@@ -1,6 +1,3 @@
-/* Uses only tokens from styles/theme.css, so light/dark and any palette change apply automatically. */
-
-/* The bot's own colours. Light mode keeps the theme colours; dark mode turns the blue into plain black and white. */
 .pbot, .pbot-fab {
   --pbot-fab-bg: #000;
   --pbot-fab-text: #fff;
@@ -20,18 +17,41 @@
   }
 }
 
+/* Floating button: starts as a round icon-only circle, then grows into the "ask about keen" pill. */
 .pbot-fab {
   position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 1500;
-  display: inline-flex; align-items: center; gap: 0.5rem;
-  padding: 0.65rem 1rem; border-radius: 999px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 0;
+  padding: 0.65rem; border-radius: 999px; cursor: pointer;
   background: var(--pbot-fab-bg); color: var(--pbot-fab-text);
   border: 0; box-shadow: var(--shadow-card);
   font: 500 var(--fs-small) var(--font-mono);
-  transition: background 0.15s ease;
+  transition: background 0.15s ease, padding 0.5s cubic-bezier(0.4, 0, 0.2, 1), gap 0.5s cubic-bezier(0.4, 0, 0.2, 1);
 }
+.pbot-fab--open { padding: 0.65rem 1rem; gap: 0.5rem; }
 .pbot-fab:hover { background: var(--pbot-fab-hover); }
 .pbot-fab:focus-visible, .pbot-chip:focus-visible, .pbot-close:focus-visible, .pbot-send:focus-visible {
   outline: 2px solid var(--pbot-accent); outline-offset: 2px;
+}
+
+/* 3 spins x 1s = 3s, which matches the 3000ms timer in PortfolioBot.js */
+.pbot-fab-icon { flex: none; animation: pbot-fab-spin 1s ease-in-out 3; }
+.pbot-fab-label {
+  max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap;
+  transition: max-width 0.5s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.4s ease 0.1s;
+}
+.pbot-fab--open .pbot-fab-label { max-width: 12rem; opacity: 1; }
+
+@keyframes pbot-fab-spin {
+  0%   { transform: rotate(0deg) scale(1); }
+  50%  { transform: rotate(180deg) scale(1.25); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pbot-fab, .pbot-fab-label { transition: none; }
+  .pbot-fab { padding: 0.65rem 1rem; gap: 0.5rem; }
+  .pbot-fab-label { max-width: 12rem; opacity: 1; }
+  .pbot-fab-icon { animation: none; }
 }
 
 .pbot {

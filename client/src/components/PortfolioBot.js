@@ -38,6 +38,7 @@ const Linkify = ({ text }) =>
 
 const PortfolioBot = () => {
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false); // false = only the spinning sparkle, true = full "ask about keen" pill
   const [messages, setMessages] = useState([]); // { role: 'user' | 'assistant', content }
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(false);
@@ -58,6 +59,15 @@ const PortfolioBot = () => {
     const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  // Intro animation: the sparkle spins alone, then the label slides open.
+  // The 3000ms here matches the spin in PortfolioBot.css (1s x 3 iterations).
+  useEffect(() => {
+    if (open) return undefined;
+    setExpanded(false);
+    const t = setTimeout(() => setExpanded(true), 3000);
+    return () => clearTimeout(t);
   }, [open]);
 
   useEffect(() => {
@@ -103,12 +113,17 @@ const PortfolioBot = () => {
   return (
     <>
       {!open && (
-        <button type="button" className="pbot-fab" onClick={() => setOpen(true)} aria-label="Open the portfolio assistant">
-          {/* a chat bubble with a sparkle inside, so it looks different from the community chat's plain bubble */}
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+        <button
+          type="button"
+          className={`pbot-fab ${expanded ? 'pbot-fab--open' : ''}`}
+          onClick={() => setOpen(true)}
+          aria-label="Open the portfolio assistant"
+        >
+          {/* a sparkle that spins on its own first, then the label slides open next to it */}
+          <svg className="pbot-fab-icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
             <path d="M12 2c.6 5.6 4.4 9.4 10 10-5.6.6-9.4 4.4-10 10-.6-5.6-4.4-9.4-10-10 5.6-.6 9.4-4.4 10-10z" />
           </svg>
-          ask about keen
+          <span className="pbot-fab-label">ask about keen</span>
         </button>
       )}
 
