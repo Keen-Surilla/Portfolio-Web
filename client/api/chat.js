@@ -4,7 +4,7 @@
 const crypto = require('crypto');
 const { SYSTEM_PROMPT } = require('./_knowledge');
 
-const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 const MAX_CHARS = 400;   // per message
 const MAX_TURNS = 6;     // history sent to the model
 const LIMITS = { perMinute: 10, perDay: 30, globalPerDay: 400 };
@@ -52,7 +52,12 @@ async function checkRate(ipHash) {
   if (!url || !key) throw new Error('rate limiter is not configured');
   const r = await fetch(`${url}/rest/v1/rpc/bot_rate_check`, {
     method: 'POST',
-    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    headers: {
+      apikey: key,
+      // New-style secret keys (sb_secret_...) are not JWTs, so they go in the apikey header only.
+      ...(key.startsWith('sb_') ? {} : { Authorization: `Bearer ${key}` }),
+      'Content-Type': 'application/json',
+    },
     body: JSON.stringify({
       p_ip: ipHash,
       p_per_minute: LIMITS.perMinute,
@@ -66,7 +71,7 @@ async function checkRate(ipHash) {
 
 async function askGemini(msgs) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 20000);
+  const timer = setTimeout(() => ctrl.abort(), 30000);
   try {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
       method: 'POST',
@@ -75,11 +80,12 @@ async function askGemini(msgs) {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents: msgs.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
-        generationConfig: { temperature: 0.2, maxOutputTokens: 2000 },
+        // Low thinking keeps answers fast; the bot only answers from a short knowledge base.
+        generationConfig: { temperature: 0.2, maxOutputTokens: 2000, thinkingConfig: { thinkingLevel: 'low' } },
       }),
     });
     if (r.status === 429) return { busy: true };
-    if (!r.ok) throw new Error(`gemini ${r.status}`);
+    if (!r.ok) throw new Error(`gemini ${r.status}: ${(await r.text()).slice(0, 300)}`);
     const data = await r.json();
     const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
     return { text: parts.map((p) => p.text || '').join('').trim() };
