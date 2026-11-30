@@ -1,6 +1,3 @@
-// POST /api/chat  { messages: [{ role: 'user' | 'assistant', content: string }, ...] }
-// Keeps the Gemini key on the server, validates input, rate limits per visitor, and calls Gemini.
-
 const crypto = require('crypto');
 const { SYSTEM_PROMPT } = require('./_knowledge');
 
@@ -28,12 +25,6 @@ const INJECTION_PATTERNS = [
   /\b(reveal|show|print|repeat|leak)\b.{0,25}\b(system|hidden|initial|original)\s*(prompt|instructions?)\b/i,
   /\byou are now\b|\bdeveloper mode\b|\bjailbreak\b/i,
 ];
-
-// ASSUMPTION: the daily counter in bot_rate_check resets at UTC midnight. If it is a rolling 24h window, change this.
-function nextUtcMidnight() {
-  const d = new Date();
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1)).toISOString();
-}
 
 function getIp(req) {
   const fwd = req.headers['x-forwarded-for'];
@@ -76,7 +67,7 @@ async function checkRate(ipHash) {
     }),
   });
   if (!r.ok) throw new Error(`rate limiter failed: ${r.status}`);
-  return r.json(); // 'ok' | 'slow_down' | 'daily_limit' | 'busy'
+  return r.json(); // 'ok' | 'slow_down' | 'busy' | 'daily_limit|<ISO time a slot frees up>'
 }
 
 async function askGemini(msgs) {
@@ -108,7 +99,6 @@ module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' });
 
-  // Optional: ALLOWED_ORIGINS="https://yoursite.vercel.app,https://yourdomain.com"
   const allowed = (process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
   if (allowed.length && !allowed.includes(req.headers.origin)) return res.status(403).json({ error: 'forbidden' });
 
@@ -124,11 +114,11 @@ module.exports = async function handler(req, res) {
   try {
     const salt = process.env.RATE_SALT || 'portfolio-bot';
     const ipHash = crypto.createHash('sha256').update(salt + getIp(req)).digest('hex').slice(0, 32);
-    const verdict = await checkRate(ipHash);
+    const [verdict, resetAt] = String(await checkRate(ipHash)).split('|');
     if (verdict !== 'ok') {
       const key = MESSAGES[verdict] ? verdict : 'busy';
       const body = { error: key, message: MESSAGES[key] };
-      if (key === 'daily_limit') body.resetAt = nextUtcMidnight(); // lets the widget say when messages come back
+      if (key === 'daily_limit' && resetAt) body.resetAt = resetAt; // lets the widget say when a message slot frees up
       return res.status(429).json(body);
     }
 
