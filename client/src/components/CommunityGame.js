@@ -37,15 +37,12 @@ const FEAST = {
   chance: 0.5,         // chance that Q picks Glutton’s Absolution instead of the choke
   dur: 6800,           // total length in ms (after the poster pause)
   suck: [0.3, 0.8],    // phase 1, capture: the victim is pulled into the mouth between these times
-  chewTo: 1.5,         // phase 1 ends: chewing and gulping stops
-  bloodTo: 2.5,        // phase 2 ends: the blood eruption
-  spitAt: 3.0,         // phase 3: the caster heaves, then spits out the acid-coated bones
+  chewTo: 1.5,         // phase 1 ends: the lump has slid down into the belly
+  bloodTo: 2.5,        // phase 2 ends: digesting in the belly (the skeleton shows through)
+  spitAt: 3.0,         // phase 3: the lump comes back up, the caster burps, then spits out the acid-coated skeleton
   landAt: 3.45,        // when the bones hit the ground
   soulFrom: 3.8,       // phase 4: the soul rises
   reviveFrom: 5.0,     // phase 5: golden light, the bones dissolve, the victim is restored
-  bloodSpurts: 10,     // how many bursts of blood in phase 2
-  bloodPerSpurt: 9,    // droplets in each burst
-  bloodSpeed: 2.0,     // how hard the blood flies
   invuln: 1500,        // ms nobody can attack the revived player
 };
 const isUlt = (q) => q.kind === 'choke' || q.kind === 'feast';
@@ -259,6 +256,25 @@ const playGulp = (a) => { // a wet swallow
   osc.start(t); osc.stop(t + 0.34);
 };
 
+const playBurp = (a) => { // a big, rumbling burp
+  if (!a || a.ctx.state !== 'running') return;
+  const t = a.ctx.currentTime;
+  const osc = a.ctx.createOscillator();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(95, t);
+  osc.frequency.linearRampToValueAtTime(70, t + 0.15);
+  osc.frequency.linearRampToValueAtTime(110, t + 0.3);
+  osc.frequency.exponentialRampToValueAtTime(45, t + 0.65);
+  const filter = a.ctx.createBiquadFilter();
+  filter.type = 'lowpass'; filter.frequency.value = 420;
+  const gain = a.ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(0.35, t + 0.05);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+  osc.connect(filter); filter.connect(gain); gain.connect(a.ctx.destination);
+  osc.start(t); osc.stop(t + 0.72);
+};
+
 const playSizzle = (a) => { // acid hissing on bone
   if (!a || a.ctx.state !== 'running') return;
   const t = a.ctx.currentTime;
@@ -313,20 +329,6 @@ const spurt = (w, x, y, z, n, power) => {
       x, y, z,
       vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp * 0.6,
       vz: 1.5 + Math.random() * power * 1.5,
-      r: 0.04 + Math.random() * 0.05,
-    });
-  }
-};
-
-// Blood thrown out of the caster's mouth: it flies out in front of them (dx, dy = the way they face), low and short, and falls to the floor
-// where it leaves a stain. (z 0.65 = mouth height in tiles.)
-const mouthBlood = (w, x, y, dx, dy, n, power) => {
-  for (let i = 0; i < n && w.blood.length < 220; i += 1) {
-    const sp = (0.5 + Math.random()) * power * 0.55;
-    w.blood.push({
-      x, y, z: 0.62,
-      vx: dx * sp + (Math.random() - 0.5) * 0.5, vy: dy * sp * 0.6 + (Math.random() - 0.5) * 0.4,
-      vz: 0.2 + Math.random() * 0.7,
       r: 0.04 + Math.random() * 0.05,
     });
   }
@@ -484,6 +486,24 @@ const beginFight = (w, kind, a, v, ax, ay, vx, vy, now) => {
 
 const POSE = { z: 0, rot: 0, armsUp: 0, stars: false, moving: false, run: false };
 
+// Glutton’s Absolution: how far the caster's body is stretched toward the victim (0 = normal, 1 = fully stretched like a snake).
+const feastSnake = (tt, F) => {
+  if (tt < 0.15) return 0;
+  if (tt < 0.5) return ease((tt - 0.15) / 0.35);                          // the body stretches out toward the victim
+  if (tt < 0.8) return 1;                                                  // held there while the victim is swallowed whole
+  if (tt < 1.1) return 1 - 0.65 * ease((tt - 0.8) / 0.3);                  // pulls back as the lump slides down
+  if (tt < 1.5) return 0.35 - 0.2 * ease((tt - 1.1) / 0.4);
+  if (tt < F.bloodTo) return 0.15;                                         // digesting
+  if (tt < F.spitAt) return 0.15 + 0.35 * ease((tt - F.bloodTo - 0.2) / 0.3); // leans forward to burp and spit
+  if (tt < 3.3) return 0.5;
+  return 0.5 * (1 - ease((tt - 3.3) / 0.6));
+};
+// Where the stretched caster's mouth is, in tiles to the side (x) and as the height (z) that puts somebody's middle in it.
+const snakeMouth = (sn) => {
+  const S = 1 + 0.5 * sn; const th = 0.55 * sn; // the same stretch and lean that gameArt.js draws
+  return { x: 0.725 * S * Math.sin(th), z: 0.725 * S * Math.cos(th) - 0.525 };
+};
+
 // Where somebody in a fight is, how high, how tipped over (tt = seconds since it began).
 const fightPose = (s, id, tt) => {
   const dashing = tt < 0.3;
@@ -496,32 +516,31 @@ const fightPose = (s, id, tt) => {
       const up = tt < 0.95 ? ease((tt - 0.35) / 0.3) : tt < 1.1 ? 1 - ease((tt - 0.95) / 0.15) : 0;
       return { ...base, armsUp: up };
     }
-    if (s.kind === 'feast') { // grab, pull to the mouth, chew, shake as the blood erupts, heave, spit
+    if (s.kind === 'feast') { // the body stretches like a snake, swallows the victim whole, digests, burps and spits out the skeleton
       const F = FEAST;
-      const reach = tt < F.suck[1] ? ease((tt - 0.3) / 0.25) : tt < F.suck[1] + 0.2 ? 1 - ease((tt - F.suck[1]) / 0.2) : 0;
+      const sn = feastSnake(tt, F);
       let sq = 0;
-      let lean = 0;
-      if (tt >= F.suck[1] && tt < F.chewTo) sq = 0.07 * Math.sin(tt * 30);
-      else if (tt >= F.chewTo && tt < F.bloodTo) sq = 0.1 * Math.sin(tt * 44);
-      else if (tt >= F.bloodTo && tt < F.spitAt + 0.15) {
-        const h = Math.min(1, (tt - F.bloodTo) / (F.spitAt + 0.15 - F.bloodTo));
-        sq = -0.12 * Math.sin(Math.PI * h);
-        lean = Math.sin(Math.PI * h);
-      }
-      const gore = ease((tt - 0.9) / 0.3) * (1 - ease((tt - 4.5) / 0.7)); // the mouth is bloody for a while
-      // The big open mouth (0 = closed, 1 = wide open). You can see the victim dragged in, the jaws snap shut, the chewing,
-      // the blood pouring out, the gagging and the spit.
+      if (tt >= 0.85 && tt < F.chewTo) sq = 0.06 * Math.sin(tt * 26);           // a wobble with every gulp as the lump goes down
+      else if (tt >= F.chewTo && tt < F.bloodTo) sq = 0.05 * Math.sin(tt * 34);  // the belly jiggles while it digests
+      else if (tt >= F.bloodTo && tt < F.spitAt) sq = -0.12 * Math.sin(Math.PI * ((tt - F.bloodTo) / (F.spitAt - F.bloodTo))); // heaving up a burp
+      // The swallowed lump: slides from the neck down to the belly, sits there (the skeleton shows through), then rises again for the burp.
+      const down = ease((tt - 0.85) / 0.6);
+      const rise = ease((tt - F.bloodTo) / 0.5);
+      const bulge = down * (1 - rise);
+      let belly = 0;
+      if (tt >= 0.85 && tt < F.spitAt + 0.1) belly = (0.6 + 0.4 * down) * (1 - 0.4 * rise) * (1 - ease((tt - F.spitAt) / 0.1));
+      const digest = ease((tt - F.chewTo) / 0.4) * (1 - ease((tt - F.bloodTo - 0.05) / 0.35)); // green glow and the skeleton inside the belly
+      // The big open mouth (0 = closed, 1 = wide open, up to 1.45 = jaws unhinged like a snake's)
       let maw = 0;
-      if (tt >= 0.15 && tt < F.suck[1]) maw = ease((tt - 0.15) / 0.2);                                  // jaws drop open as the victim is pulled in
-      else if (tt >= F.suck[1] && tt < F.suck[1] + 0.12) maw = 1 - 0.85 * ease((tt - F.suck[1]) / 0.12); // SNAP shut
-      else if (tt >= F.suck[1] + 0.12 && tt < F.chewTo) maw = 0.15 + 0.3 * (0.5 - 0.5 * Math.cos(((tt - 0.95) / 0.17) * 2 * Math.PI)); // opens and snaps shut with every bite
-      else if (tt >= F.chewTo && tt < F.bloodTo) maw = 0.3 + 0.45 * ease((tt - F.chewTo) / 0.12) + 0.25 * Math.abs(Math.sin(tt * 18)); // blood pours out
-      else if (tt >= F.bloodTo && tt < F.spitAt) maw = 0.75 + 0.25 * ease((tt - F.bloodTo) / (F.spitAt - F.bloodTo)); // gagging, wider and wider
-      else if (tt >= F.spitAt && tt < F.landAt + 0.15) maw = 1;                                          // the bones come out
-      else if (tt >= F.landAt + 0.15 && tt < F.landAt + 0.55) maw = 1 - ease((tt - F.landAt - 0.15) / 0.4);
-      const spit = tt >= F.spitAt && tt < F.spitAt + 0.8 ? (tt - F.spitAt) / 0.8 : 0;                    // 0 to 1 while bone shards and acid fly out of the mouth
-      const blood = ease((tt - F.chewTo) / 0.15) * (1 - ease((tt - F.bloodTo) / 0.3));                    // blood pouring out of the mouth
-      return { ...base, armsUp: reach * 0.85, sq, gore, maw, spit, blood, stance: lean > 0.05, jab: lean };
+      if (tt >= 0.15 && tt < F.suck[1]) maw = 1.45 * ease((tt - 0.15) / 0.25);
+      else if (tt >= F.suck[1] && tt < F.suck[1] + 0.15) maw = 1.45 - 1.25 * ease((tt - F.suck[1]) / 0.15); // SNAP shut
+      else if (tt >= F.suck[1] + 0.15 && tt < 1.5) maw = 0.2 + 0.12 * Math.abs(Math.sin(tt * 9));          // gulping
+      else if (tt >= F.bloodTo && tt < F.spitAt) maw = 0.9 * ease((tt - F.bloodTo) / (F.spitAt - F.bloodTo)); // the burp comes up
+      else if (tt >= F.spitAt && tt < F.landAt + 0.15) maw = 1.3;                                             // the skeleton comes out
+      else if (tt >= F.landAt + 0.15 && tt < F.landAt + 0.55) maw = 1.3 * (1 - ease((tt - F.landAt - 0.15) / 0.4));
+      const spit = tt >= F.spitAt && tt < F.spitAt + 0.8 ? (tt - F.spitAt) / 0.8 : 0; // 0 to 1 while bone shards and acid fly out
+      const burp = tt >= 2.8 && tt < 3.25 ? (tt - 2.8) / 0.45 : 0;                   // 0 to 1 while the burp cloud rolls out
+      return { ...base, armsUp: 0.6 * sn, sq, snake: sn, bulge, belly, digest, maw, spit, burp };
     }
     if (s.kind === 'choke') { // both arms stay up, holding the victim by the throat until they are thrown down
       const up = tt < 2.5 ? ease((tt - 0.3) / 0.3) : tt < 2.65 ? 1 - ease((tt - 2.5) / 0.15) : 0;
@@ -564,16 +583,17 @@ const fightPose = (s, id, tt) => {
     const mx = s.px + s.dx * 0.35; // the caster's mouth
     const my = s.py + s.dy * 0.35;
     if (tt < F.suck[0]) return { ...POSE, mx: s.vx, my: s.vy };
-    if (tt < F.suck[1]) { // phase 1: dragged to the mouth and swallowed
+    if (tt < F.suck[1]) { // phase 1: pulled head first into the stretched, wide-open mouth and swallowed whole
       const u = ease((tt - F.suck[0]) / (F.suck[1] - F.suck[0]));
-      // The victim flies to the open mouth (z 0.25 lifts them to mouth height), shrinks around their middle and is drawn in front of the
-      // caster's throat but behind the teeth (eaten = who is eating them), so you really see them go in.
-      return { ...POSE, mx: lerp(s.vx, s.px, u), my: lerp(s.vy, s.py, u), z: 0.25 * u, armsUp: 0.7, rot: q * 0.5 * u, scale: 1 - 0.78 * u, cp: 1, eaten: s.a };
+      const m = snakeMouth(feastSnake(tt, F));
+      // Shrinks around their middle and is drawn in front of the caster's throat but behind the teeth (eaten = who is eating them).
+      return { ...POSE, mx: lerp(s.vx, s.px + s.sgn * m.x, u), my: lerp(s.vy, s.py, u), z: m.z * u, armsUp: 0.7, rot: -q * 0.8 * u, scale: 1 - 0.65 * u, cp: 1, eaten: s.a };
     }
     if (tt < F.spitAt) return { ...POSE, mx, my, hide: 1 }; // phases 1 and 2: inside the caster, not drawn
     if (tt < F.landAt) { // phase 3: spat out as acid-coated bones
       const u = (tt - F.spitAt) / (F.landAt - F.spitAt);
-      return { ...POSE, mx: lerp(s.px, s.fx, ease(u)), my: lerp(s.py, s.fy, ease(u)), z: 0.25 * (1 - u) + 0.55 * Math.sin(Math.PI * u), rot: q * ease(u), bones: 1, acid: ease(u), scale: 0.45 + 0.55 * ease(u), cp: 1 }; // out of the mouth and over to the floor
+      const m0 = snakeMouth(feastSnake(F.spitAt, F));
+      return { ...POSE, mx: lerp(s.px + s.sgn * m0.x, s.fx, ease(u)), my: lerp(s.py, s.fy, ease(u)), z: m0.z * (1 - u) + 0.55 * Math.sin(Math.PI * u), rot: q * ease(u), bones: 1, acid: ease(u), scale: 0.45 + 0.55 * ease(u), cp: 1 }; // out of the mouth and over to the floor
     }
     if (tt < F.reviveFrom) { // phase 4: the bones lie there steaming while the soul rises
       return { ...POSE, mx: s.fx, my: s.fy, rot: q, bones: 1, acid: 1, soul: tt >= F.soulFrom ? Math.max(0.001, (tt - F.soulFrom) / (F.reviveFrom - F.soulFrom)) : 0 };
@@ -1196,16 +1216,9 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
             w.shakeUntil = t + 140; w.shakeAmp = 3;
             playBump(w.audio);
           }
-          while (q.spurts < F.bloodSpurts && tt >= F.chewTo + ((F.bloodTo - F.chewTo) / F.bloodSpurts) * q.spurts) { // phase 2: blood in every direction
-            const pa = fightPose(q, q.a, tt);
-            mouthBlood(w, pa.mx, pa.my, q.dx, q.dy, F.bloodPerSpurt, F.bloodSpeed);
-            w.shakeUntil = t + 200; w.shakeAmp = 4;
-            q.spurts += 1;
-          }
-          if (!ev.spit && tt >= F.spitAt) { // phase 3: the bones are spat out
+          if (!ev.burp && tt >= 2.8) { ev.burp = true; w.shakeUntil = t + 250; w.shakeAmp = 5; playBurp(w.audio); } // the burp
+          if (!ev.spit && tt >= F.spitAt) { // phase 3: the skeleton is spat out
             ev.spit = true;
-            const pa = fightPose(q, q.a, tt);
-            mouthBlood(w, pa.mx + q.dx * 0.2, pa.my + q.dy * 0.2, q.dx, q.dy, 16, 2.2);
             w.shakeUntil = t + 300; w.shakeAmp = 7;
             playSlam(w.audio);
           }
@@ -1320,11 +1333,10 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
       ctx.save();
       if (zp) {
         const tz = (t - zq.start) / 1000;
-        if (zq.kind === 'feast') { // red while it eats, green for the acid, gold for the revival
+        if (zq.kind === 'feast') { // green while it eats and digests, gold for the revival
           const F = FEAST;
           const amt = ease(tz / 0.4) * (1 - ease((tz - 6.3) / 0.5));
-          if (tz < F.bloodTo) focus = { mx: zp.mx, my: zp.my, z: zp.z, amt };
-          else if (tz < F.reviveFrom) focus = { mx: zp.mx, my: zp.my, z: zp.z, amt, dark: '0,22,8', glow: '120,255,80' };
+          if (tz < F.reviveFrom) focus = { mx: zp.mx, my: zp.my, z: zp.z, amt, dark: '0,22,8', glow: '120,255,80' };
           else focus = { mx: zp.mx, my: zp.my, z: zp.z, amt, dark: '30,20,0', glow: '255,215,120' };
         } else {
           // everything but the two fighters goes dark and red while the choke lasts

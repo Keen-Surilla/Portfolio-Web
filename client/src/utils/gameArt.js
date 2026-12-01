@@ -540,7 +540,7 @@ const grip = (g, a, v, k, t) => {
 };
 
 // ---------------------------------------------------------------- Glutton’s Absolution
-// Everything below is drawn from numbers in the person (p.bones, p.acid, p.soul, p.pillar, p.gore, p.sq, p.scale, p.hide, p.maw, p.spit, p.blood),
+// Everything below is drawn from numbers in the person (p.bones, p.acid, p.soul, p.pillar, p.gore, p.sq, p.snake, p.scale, p.hide, p.maw, p.spit, p.burp, p.belly),
 // which the game works out from the move's clock every frame. Nothing is kept between frames, so nothing can be left behind.
 const BONE = '#efe8d4';
 const boneLine = (g, x0, y0, x1, y1, w, k) => {
@@ -713,6 +713,56 @@ const pillar = (g, p, k, t, top) => {
   }
 };
 
+// The stretch of somebody who is eating: a squash and stretch (p.sq) plus the snake stretch (p.snake): the whole body leans toward the
+// victim and grows longer. The body, the belly lump and the mouth all use this, so they stay glued together.
+const bodyFx = (g, p, k) => {
+  const sq = p.sq || 0; const sn = p.snake || 0;
+  if (!sq && !sn) return;
+  const f = p.facing || 1;
+  const fx = p.sx; const fy = p.sy + 12 * k;
+  g.translate(fx, fy);
+  if (sn) { g.rotate(f * 0.55 * sn); g.scale(1 - 0.12 * sn, 1 + 0.5 * sn); } // keep in step with snakeMouth() in CommunityGame.js
+  g.scale(1 + sq, 1 - sq);
+  g.translate(-fx, -fy);
+};
+
+// The swallowed victim as a lump on the caster's body: slides from the neck down to the belly, glows green while it digests
+// (with the skeleton showing through the skin), then comes back up for the burp.
+const bellyFx = (g, p, k, t) => {
+  const b = Math.max(0, Math.min(1, p.belly || 0));
+  if (b < 0.02) return;
+  const dg = Math.max(0, Math.min(1, p.digest || 0));
+  const u = Math.max(0, Math.min(1, p.bulge || 0));
+  const f = p.facing || 1;
+  const cx = p.sx + f * 0.6 * k + Math.sin(t * 0.03) * 0.5 * k * dg; // it wriggles inside
+  const cy = p.sy + (-15 + 13 * u) * k + (p.bob || 0);
+  const rx = (2 + 5.6 * b) * k; const ry = (2.4 + 5.2 * b) * k;
+  g.save();
+  g.globalAlpha = 1;
+  g.fillStyle = '#efc79e'; g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.fill(); // stretched skin
+  g.save();
+  g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.clip();
+  if (dg > 0.01) {
+    const gl = g.createRadialGradient(cx, cy, 0, cx, cy, Math.max(rx, ry));
+    gl.addColorStop(0, `rgba(130,255,90,${0.85 * dg})`); gl.addColorStop(1, `rgba(40,140,50,${0.7 * dg})`);
+    g.fillStyle = gl; g.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
+    g.strokeStyle = `rgba(239,232,212,${dg})`; g.lineWidth = 1.1 * k; g.lineCap = 'round'; // the skeleton inside
+    g.beginPath(); g.moveTo(cx, cy - ry * 0.55); g.lineTo(cx, cy + ry * 0.72); g.stroke();
+    for (let i = 0; i < 3; i += 1) { g.beginPath(); g.ellipse(cx, cy - ry * 0.3 + i * ry * 0.3, rx * (0.66 - i * 0.1), ry * 0.14, 0, 0.15, Math.PI - 0.15); g.stroke(); }
+    g.fillStyle = `rgba(239,232,212,${dg})`; g.beginPath(); g.arc(cx, cy - ry * 0.72, ry * 0.22, 0, Math.PI * 2); g.fill();
+    for (let i = 0; i < 4; i += 1) { // acid bubbles
+      const ph = (t * 0.0016 + i * 0.27) % 1;
+      g.fillStyle = `rgba(200,255,170,${(1 - ph) * 0.8 * dg})`;
+      g.beginPath(); g.arc(cx + (i - 1.5) * rx * 0.35, cy + ry * 0.6 - ph * ry * 1.1, (0.7 + (i % 2) * 0.4) * k, 0, Math.PI * 2); g.fill();
+    }
+  }
+  g.fillStyle = 'rgba(255,255,255,0.28)'; // shine
+  g.beginPath(); g.ellipse(cx - rx * 0.3, cy - ry * 0.35, rx * 0.22, ry * 0.3, -0.4, 0, Math.PI * 2); g.fill();
+  g.restore();
+  g.lineWidth = 1.3 * k; g.strokeStyle = OUT; g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.stroke();
+  g.restore();
+};
+
 // ---- The caster's big open mouth. Two layers: the back (dark throat and tongue) is drawn before the victim, the front (lips, teeth,
 // blood, acid and flying bone shards) after, so the victim is seen inside the mouth with the teeth closing around them.
 const mouthSpot = (p, k) => {
@@ -720,15 +770,14 @@ const mouthSpot = (p, k) => {
   const lx = p.stance ? f * (1 + 3 * (p.jab || 0)) * k : 0; // the head leans into the move
   return { x: p.sx + lx + f * 1.2 * k, y: p.sy - 17 * k + (p.bob || 0), f };
 };
-const squashed = (g, p, k, fn) => { // same squash and stretch as the body, so the mouth stays glued to the face
-  const sq = p.sq || 0;
+const squashed = (g, p, k, fn) => { // the same stretch as the body, so the mouth stays glued to the face
   g.save();
-  if (sq) { const fx = p.sx; const fy = p.sy + 12 * k; g.translate(fx, fy); g.scale(1 + sq, 1 - sq); g.translate(-fx, -fy); }
+  bodyFx(g, p, k);
   fn();
   g.restore();
 };
 const mawBack = (g, p, k, t) => {
-  const m = Math.max(0, Math.min(1, p.maw || 0));
+  const m = Math.max(0, Math.min(1.5, p.maw || 0));
   if (m < 0.04) return;
   const { x, y } = mouthSpot(p, k);
   const w = (3.4 + 5.2 * m) * k; const h = (1.3 + 8.2 * m) * k; const cy = y + h * 0.3;
@@ -745,7 +794,7 @@ const mawBack = (g, p, k, t) => {
   });
 };
 const mawFront = (g, p, k, t) => {
-  const m = Math.max(0, Math.min(1, p.maw || 0));
+  const m = Math.max(0, Math.min(1.5, p.maw || 0));
   const sp = p.spit || 0;
   const { x, y, f } = mouthSpot(p, k);
   const w = (3.4 + 5.2 * m) * k; const h = (1.3 + 8.2 * m) * k; const cy = y + h * 0.3;
@@ -776,6 +825,16 @@ const mawFront = (g, p, k, t) => {
         }
       }
     }
+    // the burp: a green-grey cloud rolls out of the mouth
+    const bp = p.burp || 0;
+    if (bp > 0 && bp < 1) {
+      for (let i = 0; i < 7; i += 1) {
+        const r = (2.5 + bp * (5 + (i % 3) * 2.2)) * k;
+        const bx = x + f * (5 + bp * (12 + i * 4.5)) * k; const by = cy + ((i % 4) - 1.5) * 2.4 * bp * k - bp * 7 * k;
+        g.fillStyle = `rgba(150,205,110,${0.6 * (1 - bp)})`; g.beginPath(); g.arc(bx, by, r, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = `rgba(70,120,50,${0.5 * (1 - bp)})`; g.lineWidth = 0.8 * k; g.stroke();
+      }
+    }
     // the spit: bone shards and acid fly out of the open mouth
     if (sp > 0 && sp < 1) {
       const sec = sp * 0.8; const fade = 1 - sp * sp;
@@ -797,6 +856,15 @@ const mawFront = (g, p, k, t) => {
       for (let i = 0; i < 3; i += 1) { g.beginPath(); g.ellipse(x + (i - 1) * 2.8 * k, cy + h + (1 + ((t * 0.003 + i * 0.3) % 1) * 9) * k, 0.9 * k, 1.8 * k, 0, 0, Math.PI * 2); g.fill(); }
     }
   });
+  if ((p.burp || 0) > 0 && p.burp < 1) { // the word BURP! floats up, drawn upright (not stretched)
+    const bp = p.burp;
+    g.save();
+    g.font = `900 ${Math.round(9 * k)}px "Geist Mono", ui-monospace, monospace`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineJoin = 'round'; g.lineWidth = 3 * k; g.strokeStyle = 'rgba(20,40,10,0.9)'; g.globalAlpha = Math.min(1, (1 - bp) * 2);
+    const tx = x + f * (16 + bp * 12) * k; const ty = y - (12 + bp * 12) * k;
+    g.strokeText('BURP!', tx, ty); g.fillStyle = '#c8ff8a'; g.fillText('BURP!', tx, ty);
+    g.restore();
+  }
 };
 
 // Draws one person: normally, or as the pile of bones the acid leaves (they cross-fade when the revival dissolves it)
@@ -804,14 +872,15 @@ const drawBody = (g, p, k, t) => {
   if ((p.hide || 0) >= 1) return; // swallowed: they are inside somebody
   const bones = Math.max(0, Math.min(1, p.bones || 0));
   const sc = p.scale == null ? 1 : p.scale;
-  const sq = p.sq || 0;
   g.save();
-  if (sc !== 1 || sq) { // shrinking, or the squash and stretch of chewing and heaving, around the feet (around the middle for somebody being swallowed or spat out)
+  if (sc !== 1) { // shrinking (around the feet, or around the middle for somebody being swallowed or spat out)
     const fx = p.sx; const fy = p.cp ? p.sy - 9 * k - ((p.z || 0) * 40 * k) : p.sy + 12 * k;
-    g.translate(fx, fy); g.scale(sc * (1 + sq), sc * (1 - sq)); g.translate(-fx, -fy);
+    g.translate(fx, fy); g.scale(sc, sc); g.translate(-fx, -fy);
   }
+  bodyFx(g, p, k); // the caster's squash and snake stretch
   if (bones < 1) { g.globalAlpha = bones > 0 ? 1 - bones : 1; person(g, p, k, t); }
   if (bones > 0) { g.globalAlpha = bones; skeleton(g, p, k, t); }
+  if (p.belly > 0) bellyFx(g, p, k, t); // the swallowed lump on the caster's body
   g.restore();
   if (p.acid > 0) acidFx(g, p, k, t);
   if (p.gore > 0) gore(g, p, k, t);
@@ -1083,12 +1152,12 @@ export const renderWorld = (g, art, s) => {
     if (p.run && p.moving && p.dir && !p.z) drawables.push({ y: p.sy - 0.5, draw: () => runTrail(g, p, k, t) }); // white speed lines behind a sprinter
     const eater = p.eaten ? list.find((o) => o.id === p.eaten) : null; // somebody being swallowed is drawn in front of the eater's throat but behind the teeth
     drawables.push({ y: eater ? eater.sy + 0.5 : p.sy, draw: () => drawBody(g, p, k, t) });
-    if ((p.maw || 0) > 0.04 || p.spit > 0 || p.blood > 0.02) { // the open mouth: back layer, then (after the victim) the front layer
+    if ((p.maw || 0) > 0.04 || p.spit > 0 || p.burp > 0) { // the open mouth: back layer, then (after the victim) the front layer
       drawables.push({ y: p.sy + 0.2, draw: () => mawBack(g, p, k, t) });
       drawables.push({ y: p.sy + 0.9, draw: () => mawFront(g, p, k, t) });
     }
-    const hot = p.grip || p.choked || p.gore > 0.3; // the two in an ultimate are lit up brightly so you can see them
-    const acid = p.acid > 0.3 && !p.pillar; // green light from the acid
+    const hot = p.grip || p.choked || p.gore > 0.3 || p.belly > 0.3; // the two in an ultimate are lit up brightly so you can see them
+    const acid = (p.acid > 0.3 && !p.pillar) || p.digest > 0.3; // green light from the acid (and from the caster's belly while it digests)
     const col = p.pillar ? '255,225,140' : acid ? '130,255,90' : hot ? '255,130,130' : '255,205,140';
     const big = p.pillar || hot || acid;
     lights.push({ x: p.sx, y: p.sy - 10 * k, r: p.pillar ? 7.5 : big ? 6.5 : p.self ? 5.4 : 2.8, a: big ? 1 : p.self ? 0.92 : 0.8, c: col, warm: big ? 0.18 : p.self ? 0.1 : 0.05, i: 0 });
