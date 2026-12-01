@@ -59,6 +59,7 @@ const CommunityChat = ({ open, onClose }) => {
   const lastSent = useRef(0);
   const trap = useRef(null); // hidden field only bots fill in
   const listRef = useRef(null);
+  const overlayRef = useRef(null);
 
   const load = useCallback(async () => {
     if (!chatClient) return;
@@ -111,6 +112,27 @@ const CommunityChat = ({ open, onClose }) => {
     };
   }, [open, onClose]);
 
+  // Phones: the keyboard covers the bottom of the screen. Fit the chat to the part you can still see,
+  // so the box you type in stays right above the keyboard.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const el = overlayRef.current;
+    if (!open || !vv || !el) return undefined;
+    const fit = () => {
+      el.style.setProperty('--vvh', `${vv.height}px`);
+      el.style.setProperty('--vvt', `${vv.offsetTop}px`);
+      const list = listRef.current;
+      if (list) list.scrollTop = list.scrollHeight;
+    };
+    fit();
+    vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
+    return () => {
+      vv.removeEventListener('resize', fit);
+      vv.removeEventListener('scroll', fit);
+    };
+  }, [open]);
+
   const saveName = (e) => {
     e.preventDefault();
     const n = cleanName(nameDraft);
@@ -145,7 +167,7 @@ const CommunityChat = ({ open, onClose }) => {
   if (!open) return null;
 
   return (
-    <div className="chat-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="chat-overlay" ref={overlayRef} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <CommunityGame active={open} name={name} avatar={avatar} onClose={onClose} />
       <div className="chat-wrap" role="dialog" aria-modal="true" aria-label="Community chat">
         <div className="chat-head">
