@@ -131,18 +131,32 @@ const CommunityChat = ({ open, onClose }) => {
     const vv = window.visualViewport;
     const el = overlayRef.current;
     if (!open || !vv || !el) return undefined;
+    // On a phone, while you type (keyboard up or a field focused) the Game/Chat tabs and the exit button slide away so the
+    // chat gets the whole screen. They come back when you tap Done (the keyboard closes and the field loses focus).
+    let kbOpen = false;
+    let focused = false;
+    const mark = () => { el.dataset.typing = phoneRef.current && (kbOpen || focused) ? 'true' : 'false'; };
     const fit = () => {
       const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
       el.style.setProperty('--kb', `${Math.round(kb)}px`);
+      kbOpen = kb > 120; // a small change is just the browser's address bar, not the keyboard
+      mark();
       const list = listRef.current;
       if (list) list.scrollTop = list.scrollHeight;
     };
+    const onFocusIn = (e) => { if (e.target && e.target.tagName === 'INPUT') { focused = true; mark(); } };
+    const onFocusOut = (e) => { if (!e.relatedTarget || e.relatedTarget.tagName !== 'INPUT') { focused = false; mark(); } };
     fit();
     vv.addEventListener('resize', fit);
     vv.addEventListener('scroll', fit);
+    el.addEventListener('focusin', onFocusIn);
+    el.addEventListener('focusout', onFocusOut);
     return () => {
       vv.removeEventListener('resize', fit);
       vv.removeEventListener('scroll', fit);
+      el.removeEventListener('focusin', onFocusIn);
+      el.removeEventListener('focusout', onFocusOut);
+      delete el.dataset.typing;
     };
   }, [open]);
 

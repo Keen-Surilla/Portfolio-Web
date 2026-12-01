@@ -4,7 +4,7 @@
   display: flex; align-items: center; justify-content: flex-start; /* chat sits on the left */
   /* --kb (set from JS) is the keyboard's height: it lifts the chat above the keyboard at every screen size */
   padding: 1.5rem clamp(1.5rem, 5vw, 4rem) calc(1.5rem + var(--kb, 0px)) clamp(1.5rem, 7vw, 6rem);
-  transition: padding-bottom 0.15s ease-out;
+  transition: padding 0.18s ease-out;
   background: var(--bg-glass);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
@@ -77,6 +77,12 @@
   padding-top: calc(3.7rem + env(safe-area-inset-top, 0px));
   align-items: flex-end; /* sits just above the keyboard, same as on phones */
 }
+/* While you type (keyboard up) the tab bar and exit button slide away; the chat gets the whole screen. JS sets data-typing. */
+.chat-tabs { transition: transform 0.18s ease-out, opacity 0.18s ease-out; }
+.chat-overlay[data-typing="true"] .chat-tabs { transform: translateY(-110%); opacity: 0; pointer-events: none; }
+.chat-overlay.has-tabs[data-typing="true"] { padding-top: calc(0.75rem + env(safe-area-inset-top, 0px)); }
+.chat-overlay[data-typing="true"] .chat-list { max-height: calc(100dvh - var(--kb, 0px) - 8.5rem - env(safe-area-inset-top, 0px)); }
+@media (prefers-reduced-motion: reduce) { .chat-tabs { transition: none; } }
 .chat-tabs {
   position: absolute; top: 0; left: 0; right: 0; z-index: 20;
   display: flex; align-items: center; gap: 0.4rem;
@@ -100,13 +106,35 @@
 .has-tabs .chat-head .chat-close { display: none; }   /* the bar already has an exit button */
 
 @media (max-width: 600px) {
-  /* The overlay stays full screen. --kb is already applied in the base rule above. */
+  /* The overlay stays full screen. The bottom padding is the keyboard's height (--kb) or the home-bar safe area, whichever is bigger. */
   .chat-overlay {
-    padding: 1rem; padding-bottom: calc(1rem + var(--kb, 0px));
+    padding: 1rem; padding-bottom: calc(1rem + max(var(--kb, 0px), env(safe-area-inset-bottom, 0px)));
+    padding-left: max(1rem, env(safe-area-inset-left, 0px)); padding-right: max(1rem, env(safe-area-inset-right, 0px));
     align-items: flex-end; justify-content: center;
   }
-  .chat-list { max-height: 52vh; max-height: min(52vh, calc(100dvh - var(--kb, 0px) - 12rem)); }
+  .chat-overlay.has-tabs { padding-top: calc(3.7rem + env(safe-area-inset-top, 0px)); }
+  .chat-overlay.has-tabs[data-typing="true"] { padding-top: calc(0.75rem + env(safe-area-inset-top, 0px)); }
+  .chat-list { max-height: 52vh; max-height: min(52dvh, calc(100dvh - var(--kb, 0px) - 12rem)); }
+  .chat-overlay[data-typing="true"] .chat-list { max-height: calc(100dvh - var(--kb, 0px) - 8.5rem - env(safe-area-inset-top, 0px)); }
   .chat-input { font-size: 16px; } /* 16px or more stops iPhones zooming the page when you tap the field */
+}
+
+/* Touch screens: 44px tap targets and no double-tap zoom on the buttons */
+@media (pointer: coarse) {
+  .chat-tab, .chat-exit { min-height: 44px; }
+  .chat-send { min-height: 44px; padding: 0 0.4rem; }
+  .chat-pick { width: 44px; height: 44px; }
+  .chat-input { padding: 0.7rem 0; }
+  .chat-tab, .chat-exit, .chat-send, .chat-pick, .chat-close { touch-action: manipulation; }
+}
+
+/* Phones turned sideways: very little height, so everything gets tighter */
+@media (max-height: 500px) and (orientation: landscape) {
+  .chat-overlay.has-tabs { padding-top: calc(3.2rem + env(safe-area-inset-top, 0px)); padding-bottom: calc(0.5rem + max(var(--kb, 0px), env(safe-area-inset-bottom, 0px))); }
+  .chat-head { margin-bottom: 0.3rem; }
+  .chat-list { min-height: 60px; padding-top: 0.5rem; max-height: calc(100dvh - var(--kb, 0px) - 7rem); }
+  .chat-as { margin-top: 0.6rem; }
+  .chat-overlay[data-typing="true"] .chat-list { max-height: calc(100dvh - var(--kb, 0px) - 5.5rem); }
 }
 
 .avatar-art { display: block; width: 100%; height: 100%; }
