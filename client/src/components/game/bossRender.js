@@ -60,9 +60,20 @@ if (
   g.ellipse(x, y, T * .9, T * .25, 0, 0, Math.PI * 2);
   g.fill();
 
-  // Pixel-art coordinate system
-  const pixel = T / 10;
-  const bob = Math.sin(t * .004) * T * .09;
+const pixel = T / 10;
+
+const walking =
+  !b.dead &&
+  b.state === 'chase' &&
+  b.moving === true;
+
+const stride = walking
+  ? Math.sin(t * .009)
+  : 0;
+
+const bob = walking
+  ? -Math.abs(stride) * T * .045
+  : 0;
 
   g.translate(
     Math.round(x),
@@ -87,27 +98,54 @@ if (
   p(-10, -10, 4, 5, C.shadow);
   p(6, -10, 4, 6, C.shadow);
 
-  // Left leg
-  p(-8, -13, 7, 8, C.outline);
-  p(-7, -12, 5, 6, C.armor);
-  p(-7, -12, 2, 4, C.light);
-  p(-9, -7, 5, 5, C.dark);
-  p(-10, -3, 5, 2, C.armor);
-  p(-11, -1, 3, 2, C.shadow);
 
-  // Right leg
-  p(1, -13, 7, 8, C.outline);
-  p(2, -12, 5, 6, C.armor);
-  p(5, -12, 2, 4, C.light);
-  p(4, -7, 5, 5, C.dark);
-  p(6, -3, 5, 2, C.armor);
-  p(9, -1, 3, 2, C.shadow);
+// Animated armored legs
+const drawLeg = (side, step) => {
+  const hipX = side === -1 ? -5 : 5;
 
-  // Main torso
-  p(-9, -27, 18, 15, C.outline);
-  p(-8, -26, 16, 12, C.armor);
-  p(-6, -25, 12, 10, C.purple);
-  p(-5, -23, 10, 7, C.dark);
+  const swing = step * 2.8;
+
+  const lift = Math.max(
+    0,
+    step
+  ) * 2.5;
+
+  g.save();
+
+  g.translate(hipX, -13);
+  g.rotate(swing * .075);
+
+  // Upper leg
+  p(-3, 0, 7, 8, C.outline);
+  p(-2, 1, 5, 6, C.armor);
+  p(-2, 1, 2, 4, C.light);
+
+  // Knee joint
+  p(-2, 6, 5, 3, C.dark);
+  p(-1, 6, 3, 2, C.silver);
+
+  // Lower leg and armored boot
+  g.translate(
+    Math.round(swing * .5),
+    7 - Math.round(lift)
+  );
+
+  p(-3, 0, 6, 6, C.outline);
+  p(-2, 0, 4, 4, C.dark);
+  p(-2, 1, 2, 3, C.armor);
+
+  // Foot
+  p(-4, 4, 8, 3, C.outline);
+  p(-3, 4, 6, 2, C.armor);
+  p(-3, 4, 3, 1, C.light);
+
+  g.restore();
+};
+
+// Alternating steps
+drawLeg(-1, stride);
+drawLeg(1, -stride);
+
 
   // Chest armor edges
   p(-8, -25, 3, 7, C.light);
@@ -124,30 +162,29 @@ if (
   p(-6, -15, 12, 4, C.dark);
   p(-3, -15, 6, 2, C.light);
 
-  // Left shoulder armor
-  p(-15, -28, 8, 8, C.outline);
-  p(-14, -27, 7, 6, C.purple);
-  p(-16, -29, 5, 3, C.armor);
-  p(-14, -27, 5, 2, C.light);
-  p(-15, -23, 4, 3, C.dark);
+  
+// Animated left arm and claw
+g.save();
 
-  // Left arm
-  p(-17, -21, 6, 8, C.outline);
-  p(-16, -20, 4, 6, C.armor);
-  p(-16, -20, 2, 4, C.light);
+g.translate(-14, -23);
 
-  // Left claw
-  p(-18, -14, 7, 5, C.dark);
-  p(-18, -11, 2, 4, C.silver);
-  p(-15, -10, 2, 4, C.silver);
-  p(-12, -11, 2, 3, C.light);
+g.rotate(
+  walking ? -stride * .16 : 0
+);
 
-  // Right shoulder armor
-  p(7, -28, 8, 8, C.outline);
-  p(7, -27, 7, 6, C.purple);
-  p(11, -29, 5, 3, C.armor);
-  p(9, -27, 5, 2, C.light);
-  p(11, -23, 4, 3, C.dark);
+// Upper arm
+p(-3, 2, 6, 8, C.outline);
+p(-2, 3, 4, 6, C.armor);
+p(-2, 3, 2, 4, C.light);
+
+// Claw
+p(-4, 9, 7, 5, C.dark);
+p(-4, 12, 2, 4, C.silver);
+p(-1, 13, 2, 4, C.silver);
+p(2, 12, 2, 3, C.light);
+
+g.restore();
+
 
 // Animated right arm and sword
 drawBossSword(g, b, C);

@@ -50,6 +50,7 @@ export const makeBoss = (n = 1, attackId = 0) => ({
   slamX: 0,
   slamY: 0,
   attackId,
+  moving: false,
   dead: false,
   hitId: 0,
   encounterId: createEncounterId(),
@@ -59,6 +60,7 @@ export const makeBoss = (n = 1, attackId = 0) => ({
   facing: 0,
   castTime: 1,
   projectiles: [],
+  moving: false, 
 });
 
 export const bossHost = (w) =>
@@ -68,6 +70,7 @@ export const bossHost = (w) =>
 
 export function updateBoss(b, players, dt) {
   if (b.dead) return b;
+  b.moving = false;
 
   updateBossProjectiles(b, dt);
 
@@ -114,10 +117,12 @@ export function updateBoss(b, players, dt) {
       (1.25 + b.phase * .375) * dt
     );
 
-    if (distance > 0) {
-      b.x += dx / distance * step;
-      b.y += dy / distance * step;
-    }
+   if (distance > 0 && step > 0) {
+  b.x += dx / distance * step;
+  b.y += dy / distance * step;
+
+  b.moving = true;
+}
 
   } else if (b.state === 'telegraph') {
     if (b.timer >= (b.castTime || 1)) {
@@ -230,13 +235,13 @@ export function receiveBossAttack(w, payload, now) {
     ratio > .66 ? 1 :
     ratio > .33 ? 2 : 3;
 
-    if (b.hp === 0) {
-    b.dead = true;
-    b.state = 'defeated';
-    b.timer = 0;
-    b.projectiles = [];
-    }
-
+if (b.hp === 0) {
+  b.dead = true;
+  b.state = 'defeated';
+  b.timer = 0;
+  b.projectiles = [];
+  b.moving = false; // ADD HERE
+}
   broadcastBoss(w);
 
   return true;
