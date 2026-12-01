@@ -31,6 +31,24 @@ const NEAR = 1.7;      // how close (tiles) you must be to someone to attack the
 const SLAM_CD = 4000;  // wait between your own attacks
 const CHOKE_CD = 15000; // the ultimate (Q): wait between chokes
 const CHOKE_DUR = 4100; // how long a choke lasts, in ms
+// ---- Ultimate no. 2: FEAST OF ASCENSION. Q picks it or the choke at random. Times are seconds into the move. ----
+// Windup (the dash) -> hit check (you must be in reach) -> cutscene lock (both locked) -> phases 1 to 5 -> clean-up and cooldown.
+const FEAST = {
+  chance: 0.5,         // chance that Q picks Feast of Ascension instead of the choke
+  dur: 6800,           // total length in ms (after the poster pause)
+  suck: [0.3, 0.8],    // phase 1, capture: the victim is pulled into the mouth between these times
+  chewTo: 1.5,         // phase 1 ends: chewing and gulping stops
+  bloodTo: 2.5,        // phase 2 ends: the blood eruption
+  spitAt: 3.0,         // phase 3: the caster heaves, then spits out the acid-coated bones
+  landAt: 3.45,        // when the bones hit the ground
+  soulFrom: 3.8,       // phase 4: the soul rises
+  reviveFrom: 5.0,     // phase 5: golden light, the bones dissolve, the victim is restored
+  bloodSpurts: 10,     // how many bursts of blood in phase 2
+  bloodPerSpurt: 9,    // droplets in each burst
+  bloodSpeed: 2.0,     // how hard the blood flies
+  invuln: 1500,        // ms nobody can attack the revived player
+};
+const isUlt = (q) => q.kind === 'choke' || q.kind === 'feast';
 const FREEZE_MS = 1750; // the two people in a choke hold still this long while the CHOKE poster is on screen (the rest of the room keeps going)
 const SEND_MS = 200; // position updates per player: 5 per second
 const R = 0.3;       // player radius in tiles
@@ -227,6 +245,66 @@ const lerp = (a, b, u) => a + (b - a) * u;
 const ease = (u) => { const c = clamp(u, 0, 1); return c * c * (3 - 2 * c); };
 
 // Sprays blood droplets from a spot (x, y in tiles, z = height in tiles). They fall, then leave a stain on the floor.
+const playGulp = (a) => { // a wet swallow
+  if (!a || a.ctx.state !== 'running') return;
+  const t = a.ctx.currentTime;
+  const osc = a.ctx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(260, t);
+  osc.frequency.exponentialRampToValueAtTime(60, t + 0.28);
+  const gain = a.ctx.createGain();
+  gain.gain.setValueAtTime(0.32, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+  osc.connect(gain); gain.connect(a.ctx.destination);
+  osc.start(t); osc.stop(t + 0.34);
+};
+
+const playSizzle = (a) => { // acid hissing on bone
+  if (!a || a.ctx.state !== 'running') return;
+  const t = a.ctx.currentTime;
+  const src = a.ctx.createBufferSource();
+  src.buffer = a.buf; src.loop = true;
+  const filter = a.ctx.createBiquadFilter();
+  filter.type = 'highpass'; filter.frequency.value = 3800;
+  const gain = a.ctx.createGain();
+  gain.gain.setValueAtTime(0.16, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 1.4);
+  src.connect(filter); filter.connect(gain); gain.connect(a.ctx.destination);
+  src.start(t); src.stop(t + 1.45);
+};
+
+const playChime = (a) => { // soft chime for the soul
+  if (!a || a.ctx.state !== 'running') return;
+  const t = a.ctx.currentTime;
+  [880, 1320].forEach((f, i) => {
+    const osc = a.ctx.createOscillator();
+    osc.type = 'sine'; osc.frequency.value = f;
+    const gain = a.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t + i * 0.12);
+    gain.gain.exponentialRampToValueAtTime(0.1, t + i * 0.12 + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + i * 0.12 + 1.3);
+    osc.connect(gain); gain.connect(a.ctx.destination);
+    osc.start(t + i * 0.12); osc.stop(t + i * 0.12 + 1.35);
+  });
+};
+
+const playHoly = (a) => { // a rising choir chord for the revival
+  if (!a || a.ctx.state !== 'running') return;
+  const t = a.ctx.currentTime;
+  [392, 494, 587, 784].forEach((f, i) => {
+    const osc = a.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(f * 0.97, t);
+    osc.frequency.exponentialRampToValueAtTime(f, t + 0.6);
+    const gain = a.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.07, t + 0.5 + i * 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 1.9);
+    osc.connect(gain); gain.connect(a.ctx.destination);
+    osc.start(t); osc.stop(t + 2);
+  });
+};
+
 const spurt = (w, x, y, z, n, power) => {
   for (let i = 0; i < n && w.blood.length < 220; i += 1) {
     const ang = Math.random() * Math.PI * 2;
@@ -380,13 +458,13 @@ const beginFight = (w, kind, a, v, ax, ay, vx, vy, now) => {
   let py = len < 0.85 ? ay : vy - dy * 0.85;
   if (blocked(px, py)) { px = ax; py = ay; }
   // where the victim ends up
-  const thrown = kind === 'slam' || kind === 'choke'; // these two end with the victim thrown down in front of the attacker
+  const thrown = kind === 'slam' || kind === 'choke' || kind === 'feast'; // these end with the victim thrown or spat down in front of the attacker
   let fx = thrown ? px + dx * 1.1 : vx + dx * 1.2;
   let fy = thrown ? py + dy * 1.1 : vy + dy * 1.2;
   if (blocked(fx, fy)) { fx = vx; fy = vy; }
   w.slams.push({
-    kind, a, v, start: now, dur: kind === 'slam' ? 2600 : kind === 'choke' ? CHOKE_DUR : 3000,
-    ax, ay, vx, vy, px, py, fx, fy, dx, dy, sgn: dx >= 0 ? 1 : -1, hit: false, hits: 0, spurts: 0, banner: false, holdUntil: 0,
+    kind, a, v, start: now, dur: kind === 'slam' ? 2600 : kind === 'choke' ? CHOKE_DUR : kind === 'feast' ? FEAST.dur : 3000,
+    ax, ay, vx, vy, px, py, fx, fy, dx, dy, sgn: dx >= 0 ? 1 : -1, hit: false, hits: 0, spurts: 0, banner: false, holdUntil: 0, chews: 0, ev: {},
   });
 };
 
@@ -403,6 +481,21 @@ const fightPose = (s, id, tt) => {
     if (s.kind === 'slam') { // arms go up to lift, then come down
       const up = tt < 0.95 ? ease((tt - 0.35) / 0.3) : tt < 1.1 ? 1 - ease((tt - 0.95) / 0.15) : 0;
       return { ...base, armsUp: up };
+    }
+    if (s.kind === 'feast') { // grab, pull to the mouth, chew, shake as the blood erupts, heave, spit
+      const F = FEAST;
+      const reach = tt < F.suck[1] ? ease((tt - 0.3) / 0.25) : tt < F.suck[1] + 0.2 ? 1 - ease((tt - F.suck[1]) / 0.2) : 0;
+      let sq = 0;
+      let lean = 0;
+      if (tt >= F.suck[1] && tt < F.chewTo) sq = 0.07 * Math.sin(tt * 30);
+      else if (tt >= F.chewTo && tt < F.bloodTo) sq = 0.1 * Math.sin(tt * 44);
+      else if (tt >= F.bloodTo && tt < F.spitAt + 0.15) {
+        const h = Math.min(1, (tt - F.bloodTo) / (F.spitAt + 0.15 - F.bloodTo));
+        sq = -0.12 * Math.sin(Math.PI * h);
+        lean = Math.sin(Math.PI * h);
+      }
+      const gore = ease((tt - 0.9) / 0.3) * (1 - ease((tt - 4.5) / 0.7)); // the mouth is bloody for a while
+      return { ...base, armsUp: reach * 0.85, sq, gore, stance: lean > 0.05, jab: lean };
     }
     if (s.kind === 'choke') { // both arms stay up, holding the victim by the throat until they are thrown down
       const up = tt < 2.5 ? ease((tt - 0.3) / 0.3) : tt < 2.65 ? 1 - ease((tt - 2.5) / 0.15) : 0;
@@ -438,6 +531,31 @@ const fightPose = (s, id, tt) => {
     }
     const u = ease((tt - 2.15) / 0.4); // getting back up
     return { ...POSE, mx: s.fx, my: s.fy, rot: q * (1 - u) };
+  }
+
+  if (s.kind === 'feast') {
+    const F = FEAST;
+    const mx = s.px + s.dx * 0.35; // the caster's mouth
+    const my = s.py + s.dy * 0.35;
+    if (tt < F.suck[0]) return { ...POSE, mx: s.vx, my: s.vy };
+    if (tt < F.suck[1]) { // phase 1: dragged to the mouth and swallowed
+      const u = ease((tt - F.suck[0]) / (F.suck[1] - F.suck[0]));
+      return { ...POSE, mx: lerp(s.vx, mx, u), my: lerp(s.vy, my, u), z: 0.6 * u, armsUp: 0.7, rot: q * 0.5 * u, scale: 1 - 0.75 * u };
+    }
+    if (tt < F.spitAt) return { ...POSE, mx, my, hide: 1 }; // phases 1 and 2: inside the caster, not drawn
+    if (tt < F.landAt) { // phase 3: spat out as acid-coated bones
+      const u = (tt - F.spitAt) / (F.landAt - F.spitAt);
+      return { ...POSE, mx: lerp(mx, s.fx, ease(u)), my: lerp(my, s.fy, ease(u)), z: 0.6 + 0.5 * Math.sin(Math.PI * u) - 0.6 * u, rot: q * ease(u), bones: 1, acid: ease(u), scale: 0.6 + 0.4 * ease(u) };
+    }
+    if (tt < F.reviveFrom) { // phase 4: the bones lie there steaming while the soul rises
+      return { ...POSE, mx: s.fx, my: s.fy, rot: q, bones: 1, acid: 1, soul: tt >= F.soulFrom ? Math.max(0.001, (tt - F.soulFrom) / (F.reviveFrom - F.soulFrom)) : 0 };
+    }
+    // phase 5: golden light, the bones dissolve, they are lifted, stand up and are lowered gently
+    const dis = ease((tt - F.reviveFrom - 0.2) / 0.8);
+    const lifted = ease((tt - 5.4) / 0.5) * (1 - ease((tt - 6.2) / 0.55));
+    const stand = ease((tt - 5.4) / 0.6);
+    const beam = ease((tt - F.reviveFrom) / 0.3) * (1 - ease((tt - 6.4) / 0.4));
+    return { ...POSE, mx: s.fx, my: s.fy, z: 0.65 * lifted, rot: q * (1 - stand), bones: 1 - dis, acid: 1 - dis, pillar: Math.max(0.001, beam) };
   }
 
   if (s.kind === 'choke') {
@@ -648,6 +766,7 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
       mons: [],            // the roaming monsters
       monTarget: null,     // the monster close enough to hit, if any
       kills: 0,
+      safe: new Map(),     // id -> time until they can be attacked again (just revived)
       lastPunch: -1e9,
       punchAt: -1e9,
       punchSide: 1,
@@ -663,11 +782,42 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
   hiddenRef.current = hidden;
   useEffect(() => { if (onOnline) onOnline(online); }, [online, onOnline]);
 
+  // Touch screens: while the game is showing, a long press must never select text or pop up Copy / Select All.
+  useEffect(() => {
+    if (!active || hidden || !coarse) return undefined;
+    const body = document.body;
+    const prev = body.style.userSelect;
+    const prevWebkit = body.style.webkitUserSelect;
+    body.style.userSelect = 'none';
+    body.style.webkitUserSelect = 'none';
+    const clear = () => {
+      const el = document.activeElement;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return; // typing is fine
+      const sel = window.getSelection && window.getSelection();
+      if (sel && sel.rangeCount) sel.removeAllRanges();
+    };
+    const stop = (e) => {
+      const el = e.target;
+      if (el && el.closest && el.closest('.gm-ui, .game-canvas')) e.preventDefault();
+    };
+    document.addEventListener('selectionchange', clear);
+    document.addEventListener('touchstart', stop, { passive: false });
+    document.addEventListener('contextmenu', stop);
+    return () => {
+      document.removeEventListener('selectionchange', clear);
+      document.removeEventListener('touchstart', stop);
+      document.removeEventListener('contextmenu', stop);
+      body.style.userSelect = prev;
+      body.style.webkitUserSelect = prevWebkit;
+    };
+  }, [active, hidden, coarse]);
+
   // Place me in the room before anything connects.
   useEffect(() => {
     if (!active) return;
     const w = world.current;
     if (!w.me) w.me = spawn();
+    if (!w.safe) w.safe = new Map();
     if (!w.mons || !w.mons.length) {
       w.mons = Array.from({ length: MON_N }, (_, i) => freshMonster(w.me, i));
       loadMons(w);
@@ -712,9 +862,10 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
       if (a === v || !w.others.has(a) || (v !== w.id && !w.others.has(v))) return;
       if (w.slams.some((q) => q.a === a || q.v === a || q.a === v || q.v === v)) return; // somebody is already busy
       const now = performance.now();
-      const kind = payload.k === 'jab' ? 'jab' : payload.k === 'choke' ? 'choke' : 'slam';
+      const kind = payload.k === 'jab' ? 'jab' : payload.k === 'choke' ? 'choke' : payload.k === 'feast' ? 'feast' : 'slam';
+      if (w.safe && (w.safe.get(v) || 0) > performance.now()) return; // just revived: untouchable for a moment
       if (now - (w.slamBy.get(a) || -1e9) < 1500) return;
-      if (kind === 'choke') {
+      if (kind === 'choke' || kind === 'feast') {
         if (now - (w.ultBy.get(a) || -1e9) < CHOKE_CD * 0.6) return; // an ultimate can't be spammed
         w.ultBy.set(a, now);
       }
@@ -910,6 +1061,7 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
         if (!locked && (slamReady || chokeReady)) {
           w.others.forEach((p, id) => {
             if (w.slams.some((q) => q.a === id || q.v === id)) return;
+            if (w.safe && (w.safe.get(id) || 0) > t) return; // just revived: untouchable for a moment
             const dd = Math.hypot(p.x * WCOLS - me.x, p.y * WROWS - me.y);
             if (dd < best) { best = dd; w.target = id; }
           });
@@ -932,7 +1084,7 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
           const p = w.others.get(w.target);
           const vx = p.x * WCOLS;
           const vy = p.y * WROWS;
-          const kind = useChoke ? 'choke' : Math.random() < 0.5 ? 'slam' : 'jab'; // E is random, Q is always the choke
+          const kind = useChoke ? (Math.random() < FEAST.chance ? 'feast' : 'choke') : Math.random() < 0.5 ? 'slam' : 'jab'; // E is random, Q is a random ultimate
           beginFight(w, kind, w.id, w.target, me.x, me.y, vx, vy, t);
           w.lastSlam = t;
           if (useChoke) w.lastChoke = t;
@@ -969,7 +1121,7 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
       w.slams = w.slams.filter((q) => {
         const here = (id) => id === w.id || w.others.has(id);
         if (!here(q.a) || !here(q.v)) return false;
-        if (q.kind === 'choke' && t < q.holdUntil) q.start += adv; // the two fighters stay frozen on the first pose
+        if (isUlt(q) && t < q.holdUntil) q.start += adv; // the two fighters stay frozen on the first pose
         const tt = (t - q.start) / 1000;
         if (q.kind === 'slam') {
           if (!q.hit && tt >= 1.1) {
@@ -983,7 +1135,7 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
             q.banner = true;
             q.holdUntil = t + FREEZE_MS;
             const nameOf = (id) => (id === w.id ? identity.current.name : (w.others.get(id) || {}).name) || 'guest';
-            w.banner = { at: t, sub: `${nameOf(q.a)} chokes ${nameOf(q.v)}` };
+            w.banner = { at: t, title: 'CHOKE!', sub: `${nameOf(q.a)} chokes ${nameOf(q.v)}` };
             playChoke(w.audio);
           }
           while (q.spurts < 8 && tt >= 0.9 + 0.2 * q.spurts) { // blood spurts while they are held
@@ -999,6 +1151,44 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
             w.shakeUntil = t + 350; w.shakeAmp = 9;
             playSlam(w.audio);
           }
+        } else if (q.kind === 'feast') {
+          const F = FEAST;
+          if (!q.banner && tt >= 0) { // freeze the two fighters and slam the poster in
+            q.banner = true;
+            q.holdUntil = t + FREEZE_MS;
+            const nameOf = (id) => (id === w.id ? identity.current.name : (w.others.get(id) || {}).name) || 'guest';
+            w.banner = { at: t, title: 'FEAST!', sub: `${nameOf(q.a)} devours ${nameOf(q.v)}` };
+            playChoke(w.audio);
+          }
+          const ev = q.ev;
+          if (!ev.grab && tt >= F.suck[0]) { ev.grab = true; w.shakeUntil = t + 200; w.shakeAmp = 4; playGulp(w.audio); }
+          if (!ev.swallow && tt >= F.suck[1]) { ev.swallow = true; w.shakeUntil = t + 300; w.shakeAmp = 7; playGulp(w.audio); }
+          while (q.chews < 4 && tt >= F.suck[1] + 0.15 + 0.17 * q.chews) { // chewing: a shake and a thud with each bite
+            q.chews += 1;
+            w.shakeUntil = t + 140; w.shakeAmp = 3;
+            playBump(w.audio);
+          }
+          while (q.spurts < F.bloodSpurts && tt >= F.chewTo + ((F.bloodTo - F.chewTo) / F.bloodSpurts) * q.spurts) { // phase 2: blood in every direction
+            const pa = fightPose(q, q.a, tt);
+            spurt(w, pa.mx, pa.my, 0.9, F.bloodPerSpurt, F.bloodSpeed);
+            w.shakeUntil = t + 200; w.shakeAmp = 4;
+            q.spurts += 1;
+          }
+          if (!ev.spit && tt >= F.spitAt) { // phase 3: the bones are spat out
+            ev.spit = true;
+            const pa = fightPose(q, q.a, tt);
+            spurt(w, pa.mx + q.dx * 0.4, pa.my + q.dy * 0.4, 0.8, 18, 2.2);
+            w.shakeUntil = t + 300; w.shakeAmp = 7;
+            playSlam(w.audio);
+          }
+          if (!ev.land && tt >= F.landAt) {
+            ev.land = true;
+            w.fx.push({ x: q.fx, y: q.fy, at: t, kind: 'slam' });
+            w.shakeUntil = t + 350; w.shakeAmp = 8;
+            playSizzle(w.audio);
+          }
+          if (!ev.soul && tt >= F.soulFrom) { ev.soul = true; playChime(w.audio); } // phase 4
+          if (!ev.revive && tt >= F.reviveFrom) { ev.revive = true; w.shakeUntil = t + 250; w.shakeAmp = 3; playHoly(w.audio); } // phase 5
         } else {
           while (q.hits < JAB_N && tt >= jabAt(q.hits)) {
             const pv = fightPose(q, q.v, tt);
@@ -1010,6 +1200,10 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
           }
         }
         if (tt < q.dur / 1000) return true;
+        if (q.kind === 'feast') { // clean-up: all effects come from this move's own state, so nothing is left behind; the revived player is safe for a moment
+          if (!w.safe) w.safe = new Map();
+          w.safe.set(q.v, t + FEAST.invuln);
+        }
         settle(q.a, q.px, q.py);
         settle(q.v, q.fx, q.fy);
         return false;
@@ -1092,15 +1286,24 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
       ctx.beginPath(); ctx.rect(rx, ry, rw, rh); ctx.clip();
 
       // A choke zooms the view in on the victim (the box itself stays the same size)
-      const zq = w.slams.find((o) => o.kind === 'choke');
+      const zq = w.slams.find(isUlt);
       const zp = zq && people.find((o) => o.id === zq.v);
       let focus = null;
       ctx.save();
       if (zp) {
         const tz = (t - zq.start) / 1000;
-        // everything but the two fighters goes dark and red while the choke lasts
-        focus = { mx: zp.mx, my: zp.my, z: zp.z, amt: ease(tz / 0.4) * (1 - ease((tz - 2.7) / 0.5)) };
-        const zoom = 1 + 0.3 * (tz < 2.6 ? ease((tz - 0.2) / 0.5) : 1 - ease((tz - 2.6) / 0.5));
+        if (zq.kind === 'feast') { // red while it eats, green for the acid, gold for the revival
+          const F = FEAST;
+          const amt = ease(tz / 0.4) * (1 - ease((tz - 6.3) / 0.5));
+          if (tz < F.bloodTo) focus = { mx: zp.mx, my: zp.my, z: zp.z, amt };
+          else if (tz < F.reviveFrom) focus = { mx: zp.mx, my: zp.my, z: zp.z, amt, dark: '0,22,8', glow: '120,255,80' };
+          else focus = { mx: zp.mx, my: zp.my, z: zp.z, amt, dark: '30,20,0', glow: '255,215,120' };
+        } else {
+          // everything but the two fighters goes dark and red while the choke lasts
+          focus = { mx: zp.mx, my: zp.my, z: zp.z, amt: ease(tz / 0.4) * (1 - ease((tz - 2.7) / 0.5)) };
+        }
+        const zf = zq.kind === 'feast' ? 0.3 * ease((tz - 0.2) / 0.5) * (1 - ease((tz - 6.3) / 0.5)) : 0.3 * (tz < 2.6 ? ease((tz - 0.2) / 0.5) : 1 - ease((tz - 2.6) / 0.5));
+        const zoom = 1 + zf;
         const zx = clamp(zp.x, rx, rx + rw);
         const zy = clamp(zp.y - 30 * k, ry, ry + rh);
         ctx.translate(zx, zy); ctx.scale(zoom, zoom); ctx.translate(-zx, -zy);
@@ -1144,7 +1347,7 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
       const bn = w.banner;
       if (bn) {
         if (t - bn.at > 2100) w.banner = null;
-        else drawBanner(ctx, { rx, ry, rw, rh, k, age: t - bn.at, title: 'CHOKE!', tag: 'ULTIMATE', sub: bn.sub });
+        else drawBanner(ctx, { rx, ry, rw, rh, k, age: t - bn.at, title: bn.title || 'CHOKE!', tag: 'ULTIMATE', sub: bn.sub });
       }
       ctx.textBaseline = 'alphabetic';
       ctx.restore();

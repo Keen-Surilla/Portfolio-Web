@@ -539,6 +539,197 @@ const grip = (g, a, v, k, t) => {
   g.restore();
 };
 
+// ---------------------------------------------------------------- Feast of Ascension
+// Everything below is drawn from numbers in the person (p.bones, p.acid, p.soul, p.pillar, p.gore, p.sq, p.scale, p.hide),
+// which the game works out from the move's clock every frame. Nothing is kept between frames, so nothing can be left behind.
+const BONE = '#efe8d4';
+const boneLine = (g, x0, y0, x1, y1, w, k) => {
+  g.strokeStyle = OUT; g.lineWidth = w + 1.8 * k; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+  g.strokeStyle = BONE; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+};
+
+// What is left of somebody after the acid: skull, ribs, spine, arms and legs (lying down when p.rot says so)
+const skeleton = (g, p, k, t) => {
+  const x = p.sx; const y = p.sy;
+  const z = p.z || 0; const rot = p.rot || 0;
+  const flat = Math.abs(Math.sin(rot));
+  const lift = z * 40 * k - 6 * k * flat;
+  g.save();
+  g.translate(0, -lift);
+  if (rot) { g.translate(x, y - 10 * k); g.rotate(rot); g.translate(-x, -(y - 10 * k)); }
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  boneLine(g, x - 3 * k, y + 2 * k, x - 4 * k, y + 10 * k, 2.4 * k, k); // legs
+  boneLine(g, x + 3 * k, y + 2 * k, x + 4 * k, y + 10 * k, 2.4 * k, k);
+  boneLine(g, x - 6.5 * k, y - 14 * k, x - 9.5 * k, y - 5 * k, 2.1 * k, k); // arms
+  boneLine(g, x + 6.5 * k, y - 14 * k, x + 9.5 * k, y - 5 * k, 2.1 * k, k);
+  boneLine(g, x, y - 18 * k, x, y + 2 * k, 2.4 * k, k); // spine
+  for (let i = 0; i < 4; i += 1) { // ribs
+    const ry0 = y - 15 * k + i * 3.4 * k; const rw = (7 - i * 0.9) * k;
+    g.strokeStyle = OUT; g.lineWidth = 3.6 * k; g.beginPath(); g.ellipse(x, ry0, rw, 1.9 * k, 0, 0.1, Math.PI - 0.1); g.stroke();
+    g.strokeStyle = BONE; g.lineWidth = 1.7 * k; g.beginPath(); g.ellipse(x, ry0, rw, 1.9 * k, 0, 0.1, Math.PI - 0.1); g.stroke();
+  }
+  // skull
+  g.fillStyle = BONE;
+  g.beginPath(); g.arc(x, y - 25 * k, 6.4 * k, 0, Math.PI * 2); g.fill(); outline(g, 1.5);
+  rr(g, x - 3.6 * k, y - 21 * k, 7.2 * k, 4.4 * k, 1.5 * k); g.fill(); outline(g, 1.2); // jaw
+  g.fillStyle = '#241532';
+  g.beginPath(); g.ellipse(x - 2.4 * k, y - 26 * k, 1.7 * k, 2 * k, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(x + 2.4 * k, y - 26 * k, 1.7 * k, 2 * k, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.moveTo(x, y - 23.6 * k); g.lineTo(x - 0.9 * k, y - 22 * k); g.lineTo(x + 0.9 * k, y - 22 * k); g.closePath(); g.fill();
+  g.strokeStyle = '#241532'; g.lineWidth = 0.9 * k;
+  for (let i = -1; i <= 1; i += 1) { g.beginPath(); g.moveTo(x + i * 1.9 * k, y - 20.6 * k); g.lineTo(x + i * 1.9 * k, y - 18.8 * k); g.stroke(); }
+  g.restore();
+};
+
+// Glowing green acid on the bones: bubbles, drips and rising smoke
+const acidFx = (g, p, k, t) => {
+  const a = Math.max(0, Math.min(1, p.acid || 0));
+  if (a <= 0.01) return;
+  const z = p.z || 0; const flat = Math.abs(Math.sin(p.rot || 0));
+  const cx = p.sx; const cy = p.sy - (z * 40 * k - 6 * k * flat) - 8 * k;
+  const pulse = 0.75 + 0.25 * Math.sin(t * 0.012);
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  const gl = g.createRadialGradient(cx, cy, 0, cx, cy, 15 * k);
+  gl.addColorStop(0, `rgba(120,255,80,${0.5 * a * pulse})`); gl.addColorStop(1, 'rgba(120,255,80,0)');
+  g.fillStyle = gl; g.fillRect(cx - 16 * k, cy - 16 * k, 32 * k, 32 * k);
+  g.restore();
+  for (let i = 0; i < 7; i += 1) { // smoke
+    const u = (t * 0.0007 + i / 7) % 1;
+    const px = cx + Math.sin(i * 3.1 + u * 5) * 6 * k + u * 4 * k; const py = cy - 6 * k - u * 30 * k;
+    g.fillStyle = `rgba(150,205,120,${0.3 * (1 - u) * a})`;
+    g.beginPath(); g.arc(px, py, (3 + u * 5) * k, 0, Math.PI * 2); g.fill();
+  }
+  for (let i = 0; i < 6; i += 1) { // bubbles
+    const ph = (t * 0.0018 + i * 0.37) % 1;
+    const bx = cx + (i - 2.5) * 3.2 * k; const by = cy + 3 * k - ph * 9 * k;
+    g.fillStyle = `rgba(190,255,150,${(1 - ph) * 0.8 * a})`;
+    g.strokeStyle = `rgba(40,120,40,${(1 - ph) * 0.8 * a})`; g.lineWidth = 0.8 * k;
+    g.beginPath(); g.arc(bx, by, (0.9 + (i % 3) * 0.5) * k * (ph > 0.85 ? 1.6 : 1), 0, Math.PI * 2); g.fill(); g.stroke();
+  }
+  for (let i = 0; i < 4; i += 1) { // drips
+    const ph = (t * 0.0013 + i * 0.27) % 1;
+    g.fillStyle = `rgba(140,255,90,${(1 - ph) * 0.9 * a})`;
+    g.beginPath(); g.ellipse(cx + (i - 1.5) * 4.6 * k, cy + 3 * k + ph * 11 * k, 0.9 * k, 1.6 * k, 0, 0, Math.PI * 2); g.fill();
+  }
+};
+
+// Blood around the mouth of whoever just ate somebody
+const gore = (g, p, k, t) => {
+  const a = Math.max(0, Math.min(1, p.gore || 0));
+  if (a <= 0.01) return;
+  const mx = p.sx + (p.facing || 1) * 1.8 * k; const my = p.sy - 22 * k + (p.bob || 0);
+  g.fillStyle = `rgba(150,10,25,${0.92 * a})`;
+  g.beginPath(); g.ellipse(mx, my, 3.4 * k, 2.3 * k, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = `rgba(30,0,8,${0.85 * a})`;
+  g.beginPath(); g.ellipse(mx, my, 1.8 * k, 1.1 * k + Math.abs(Math.sin(t * 0.03)) * 0.9 * k, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = `rgba(190,15,35,${0.9 * a})`;
+  for (let i = 0; i < 3; i += 1) {
+    const ph = (t * 0.002 + i * 0.33) % 1;
+    g.beginPath(); g.ellipse(mx + (i - 1) * 2.2 * k, my + 2 * k + ph * 9 * k, 0.8 * k, 1.5 * k, 0, 0, Math.PI * 2); g.fill();
+  }
+};
+
+// The spirit of whoever was eaten, rising out of the bones and floating off toward the sky
+const ghost = (g, p, k, t) => {
+  const u = Math.max(0, Math.min(1, p.soul || 0));
+  const T = 40 * k;
+  const alpha = Math.min(1, u / 0.12) * (1 - Math.max(0, (u - 0.8) / 0.2));
+  if (alpha <= 0.01) return;
+  const cx = p.sx + Math.sin(t * 0.004) * 2.2 * k;
+  const cy = p.sy - 20 * k - (0.6 * u + 0.4 * u * u) * 5.4 * T;
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  const gl = g.createRadialGradient(cx, cy - 4 * k, 0, cx, cy - 4 * k, 20 * k);
+  gl.addColorStop(0, `rgba(190,230,255,${0.45 * alpha})`); gl.addColorStop(1, 'rgba(190,230,255,0)');
+  g.fillStyle = gl; g.fillRect(cx - 22 * k, cy - 26 * k, 44 * k, 44 * k);
+  g.restore();
+  g.lineCap = 'round';
+  for (let i = 0; i < 7; i += 1) { // faint wisps trailing below
+    const o = (i - 3) * 2.6 * k; const sway = Math.sin(t * 0.005 + i) * 3 * k;
+    g.strokeStyle = `rgba(210,238,255,${0.35 * alpha * (1 - i / 9)})`; g.lineWidth = (1.6 - i * 0.12) * k;
+    g.beginPath(); g.moveTo(cx + o, cy + 8 * k); g.quadraticCurveTo(cx + o + sway, cy + 18 * k, cx + o - sway * 0.6, cy + (24 + i * 3) * k); g.stroke();
+  }
+  const bodyG = g.createLinearGradient(0, cy - 17 * k, 0, cy + 12 * k);
+  bodyG.addColorStop(0, `rgba(232,248,255,${0.85 * alpha})`); bodyG.addColorStop(1, 'rgba(160,205,255,0)');
+  g.fillStyle = bodyG;
+  g.beginPath(); g.arc(cx, cy - 12 * k, 5.6 * k, 0, Math.PI * 2); g.fill(); // head
+  g.beginPath(); // body with a wavy tail
+  g.moveTo(cx - 6.5 * k, cy - 7 * k); g.lineTo(cx + 6.5 * k, cy - 7 * k);
+  g.lineTo(cx + 7.5 * k, cy + 9 * k + Math.sin(t * 0.008) * 1.5 * k);
+  g.quadraticCurveTo(cx + 4 * k, cy + 5 * k, cx + 1 * k, cy + 10 * k);
+  g.quadraticCurveTo(cx - 3 * k, cy + 5 * k, cx - 7.5 * k, cy + 9 * k + Math.cos(t * 0.008) * 1.5 * k);
+  g.closePath(); g.fill();
+  g.strokeStyle = `rgba(232,248,255,${0.6 * alpha})`; g.lineWidth = 2.6 * k; // arms raised up to the sky
+  [-1, 1].forEach((s) => { g.beginPath(); g.moveTo(cx + s * 6 * k, cy - 5 * k); g.quadraticCurveTo(cx + s * 11 * k, cy - 8 * k, cx + s * 10 * k, cy - 15 * k); g.stroke(); });
+  g.fillStyle = `rgba(30,50,90,${0.8 * alpha})`;
+  g.beginPath(); g.ellipse(cx - 2.2 * k, cy - 12.5 * k, 1 * k, 1.5 * k, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(cx + 2.2 * k, cy - 12.5 * k, 1 * k, 1.5 * k, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(cx, cy - 8.5 * k, 1 * k, 1.3 * k, 0, 0, Math.PI * 2); g.fill();
+  for (let i = 0; i < 6; i += 1) { // sparkles
+    const ph = (t * 0.0009 + i / 6) % 1;
+    g.fillStyle = `rgba(255,255,255,${(1 - ph) * 0.8 * alpha})`;
+    g.fillRect(cx + Math.sin(i * 5.3) * 12 * k, cy + 6 * k + ph * 20 * k, 1.5 * k, 1.5 * k);
+  }
+};
+
+// A bright golden pillar of light from the top of the room down to the revived player, with halos, feathers and sparkles
+const pillar = (g, p, k, t, top) => {
+  const a = Math.max(0, Math.min(1, p.pillar || 0));
+  if (a <= 0.01) return;
+  const T = 40 * k;
+  const x = p.sx; const feet = p.sy + 10 * k;
+  const w0 = (1.15 + 0.12 * Math.sin(t * 0.01)) * T * (0.4 + 0.6 * a);
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  const gr = g.createLinearGradient(0, top, 0, feet);
+  gr.addColorStop(0, `rgba(255,236,160,${0.18 * a})`); gr.addColorStop(0.7, `rgba(255,220,120,${0.5 * a})`); gr.addColorStop(1, `rgba(255,248,210,${0.85 * a})`);
+  g.fillStyle = gr; g.fillRect(x - w0 / 2, top, w0, feet - top);
+  g.fillStyle = `rgba(255,255,240,${0.5 * a})`; g.fillRect(x - w0 * 0.13, top, w0 * 0.26, feet - top);
+  const fl = g.createRadialGradient(x, feet, 0, x, feet, 1.8 * T);
+  fl.addColorStop(0, `rgba(255,240,180,${0.7 * a})`); fl.addColorStop(1, 'rgba(255,220,120,0)');
+  g.fillStyle = fl; g.beginPath(); g.ellipse(x, feet, 1.8 * T, 0.7 * T, 0, 0, Math.PI * 2); g.fill();
+  for (let i = 0; i < 3; i += 1) { // halo rings climbing the beam
+    const u = (t * 0.0006 + i / 3) % 1;
+    g.strokeStyle = `rgba(255,232,150,${(1 - u) * 0.85 * a})`; g.lineWidth = 2.2 * k;
+    g.beginPath(); g.ellipse(x, feet - 4 * k - u * 5 * T, (0.95 - 0.35 * u) * T, (0.3 - 0.1 * u) * T, 0, 0, Math.PI * 2); g.stroke();
+  }
+  for (let i = 0; i < 18; i += 1) { // radiant specks rising
+    const ph = (t * 0.0005 * (1 + (i % 3) * 0.4) + i * 0.173) % 1;
+    g.fillStyle = `rgba(255,230,140,${(1 - ph) * a})`;
+    g.fillRect(x + Math.sin(i * 12.9 + t * 0.002) * w0 * 0.5, feet - ph * 6 * T, 1.8 * k, 1.8 * k);
+  }
+  g.restore();
+  for (let i = 0; i < 12; i += 1) { // white feathers drifting down
+    const ph = (t * 0.00028 + i / 12) % 1;
+    const fx = x + Math.sin(ph * 8 + i * 2.1) * T * 0.9; const fy = top + ph * (feet - top);
+    g.save(); g.translate(fx, fy); g.rotate(Math.sin(ph * 10 + i) * 0.9);
+    g.globalAlpha = a * (ph > 0.92 ? (1 - ph) / 0.08 : 1);
+    g.fillStyle = '#fffaf0'; g.strokeStyle = 'rgba(200,190,160,0.9)'; g.lineWidth = 0.7 * k;
+    g.beginPath(); g.ellipse(0, 0, 3.4 * k, 1.1 * k, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(-3.4 * k, 0); g.lineTo(3.4 * k, 0); g.stroke();
+    g.restore();
+  }
+};
+
+// Draws one person: normally, or as the pile of bones the acid leaves (they cross-fade when the revival dissolves it)
+const drawBody = (g, p, k, t) => {
+  if ((p.hide || 0) >= 1) return; // swallowed: they are inside somebody
+  const bones = Math.max(0, Math.min(1, p.bones || 0));
+  const sc = p.scale == null ? 1 : p.scale;
+  const sq = p.sq || 0;
+  g.save();
+  if (sc !== 1 || sq) { // shrinking, or the squash and stretch of chewing and heaving, around the feet
+    const fx = p.sx; const fy = p.sy + 12 * k;
+    g.translate(fx, fy); g.scale(sc * (1 + sq), sc * (1 - sq)); g.translate(-fx, -fy);
+  }
+  if (bones < 1) { g.globalAlpha = bones > 0 ? 1 - bones : 1; person(g, p, k, t); }
+  if (bones > 0) { g.globalAlpha = bones; skeleton(g, p, k, t); }
+  g.restore();
+  if (p.acid > 0) acidFx(g, p, k, t);
+  if (p.gore > 0) gore(g, p, k, t);
+};
+
 // ---------------------------------------------------------------- roaming monsters
 const MON = [
   { body: '#5bbf5f', dark: '#2c7a3a', belly: '#a6ecaa' },
@@ -803,9 +994,12 @@ export const renderWorld = (g, art, s) => {
   const list = people.map((p) => ({ ...p, sx: sx(p.mx), sy: sy(p.my) }));
   list.forEach((p) => {
     if (p.run && p.moving && p.dir && !p.z) drawables.push({ y: p.sy - 0.5, draw: () => runTrail(g, p, k, t) }); // white speed lines behind a sprinter
-    drawables.push({ y: p.sy, draw: () => person(g, p, k, t) });
-    const hot = p.grip || p.choked; // the two in a choke are lit up brightly so you can see them
-    lights.push({ x: p.sx, y: p.sy - 10 * k, r: hot ? 6.5 : p.self ? 5.4 : 2.8, a: hot ? 1 : p.self ? 0.92 : 0.8, c: hot ? '255,130,130' : '255,205,140', warm: hot ? 0.18 : p.self ? 0.1 : 0.05, i: 0 });
+    drawables.push({ y: p.sy, draw: () => drawBody(g, p, k, t) });
+    const hot = p.grip || p.choked || p.gore > 0.3; // the two in an ultimate are lit up brightly so you can see them
+    const acid = p.acid > 0.3 && !p.pillar; // green light from the acid
+    const col = p.pillar ? '255,225,140' : acid ? '130,255,90' : hot ? '255,130,130' : '255,205,140';
+    const big = p.pillar || hot || acid;
+    lights.push({ x: p.sx, y: p.sy - 10 * k, r: p.pillar ? 7.5 : big ? 6.5 : p.self ? 5.4 : 2.8, a: big ? 1 : p.self ? 0.92 : 0.8, c: col, warm: big ? 0.18 : p.self ? 0.1 : 0.05, i: 0 });
   });
   list.forEach((p) => {
     if (!p.grip) return;
@@ -870,12 +1064,13 @@ export const renderWorld = (g, art, s) => {
     const f = s.focus;
     const fx0 = sx(f.mx); const fy0 = sy(f.my) - 14 * k - (f.z || 0) * 40 * k;
     const dark = g.createRadialGradient(fx0, fy0, 1.2 * T, fx0, fy0, 4.6 * T);
-    dark.addColorStop(0, 'rgba(25,0,10,0)'); dark.addColorStop(1, `rgba(25,0,10,${0.72 * f.amt})`);
+    const dk = f.dark || '25,0,10'; const gc = f.glow || '255,50,70';
+    dark.addColorStop(0, `rgba(${dk},0)`); dark.addColorStop(1, `rgba(${dk},${0.72 * f.amt})`);
     g.fillStyle = dark; g.fillRect(rx, ry, rw, rh);
     const pulse = 0.65 + 0.35 * Math.sin(t * 0.02);
     g.globalCompositeOperation = 'lighter';
     const glow = g.createRadialGradient(fx0, fy0, 0, fx0, fy0, 2.6 * T);
-    glow.addColorStop(0, `rgba(255,50,70,${0.4 * f.amt * pulse})`); glow.addColorStop(1, 'rgba(255,50,70,0)');
+    glow.addColorStop(0, `rgba(${gc},${0.4 * f.amt * pulse})`); glow.addColorStop(1, `rgba(${gc},0)`);
     g.fillStyle = glow; g.fillRect(fx0 - 3 * T, fy0 - 3 * T, 6 * T, 6 * T);
     g.globalCompositeOperation = 'source-over';
     g.lineCap = 'round';
@@ -883,11 +1078,21 @@ export const renderWorld = (g, art, s) => {
       const ang = (i / 16) * Math.PI * 2 + t * 0.0006;
       const ph = (t * 0.004 + i * 0.37) % 1;
       const r0 = (0.7 + ph * 1.2) * T; const r1 = r0 + (0.35 + (i % 3) * 0.12) * T;
-      g.strokeStyle = i % 2 ? `rgba(255,70,80,${(1 - ph) * 0.8 * f.amt})` : `rgba(255,255,255,${(1 - ph) * 0.7 * f.amt})`;
+      g.strokeStyle = i % 2 ? `rgba(${gc},${(1 - ph) * 0.8 * f.amt})` : `rgba(255,255,255,${(1 - ph) * 0.7 * f.amt})`;
       g.lineWidth = (1 + (i % 3) * 0.6) * k;
       g.beginPath(); g.moveTo(fx0 + Math.cos(ang) * r0, fy0 + Math.sin(ang) * r0 * 0.8); g.lineTo(fx0 + Math.cos(ang) * r1, fy0 + Math.sin(ang) * r1 * 0.8); g.stroke();
     }
   }
+
+  // Feast of Ascension: the rising soul and the golden light, drawn over the darkness so they glow (kept inside the room)
+  list.forEach((p) => {
+    if (!(p.soul > 0) && !(p.pillar > 0)) return;
+    g.save();
+    g.beginPath(); g.rect(rx, ry, rw, rh); g.clip();
+    if (p.pillar > 0) pillar(g, p, k, t, ry);
+    if (p.soul > 0) ghost(g, p, k, t);
+    g.restore();
+  });
 
   // slam impacts: a shock ring, dust, a white flash and the word SLAM!, drawn over the darkness so they pop
   (s.fx || []).forEach((f) => {

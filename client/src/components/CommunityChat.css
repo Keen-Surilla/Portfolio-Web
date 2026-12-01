@@ -2,14 +2,16 @@
 .chat-overlay {
   position: fixed; inset: 0; z-index: 2000;
   display: flex; align-items: center; justify-content: flex-start; /* chat sits on the left */
-  padding: 1.5rem clamp(1.5rem, 5vw, 4rem) 1.5rem clamp(1.5rem, 7vw, 6rem);
+  /* --kb (set from JS) is the keyboard's height: it lifts the chat above the keyboard at every screen size */
+  padding: 1.5rem clamp(1.5rem, 5vw, 4rem) calc(1.5rem + var(--kb, 0px)) clamp(1.5rem, 7vw, 6rem);
+  transition: padding-bottom 0.15s ease-out;
   background: var(--bg-glass);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
   animation: chat-in 0.18s ease-out;
 }
 @keyframes chat-in { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .chat-overlay { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .chat-overlay { animation: none; transition: none; } }
 
 .chat-wrap { position: relative; z-index: 2; width: 100%; max-width: 440px; max-height: 100%; display: flex; flex-direction: column; }
 
@@ -20,7 +22,9 @@
 /* Older messages fade out at the top */
 .chat-list {
   display: flex; flex-direction: column; gap: 1.1rem;
-  flex: 1; min-height: 120px; max-height: 46vh; overflow-y: auto; padding: 1.5rem 0 0 0;
+  flex: 1; min-height: 120px; overflow-y: auto; padding: 1.5rem 0 0 0;
+  max-height: 46vh; /* fallback for older browsers */
+  max-height: min(46vh, calc(100dvh - var(--kb, 0px) - 12rem)); /* never taller than the space left above the keyboard */
   scrollbar-width: none; -ms-overflow-style: none; /* scrolling works, the bar is hidden */
   overscroll-behavior: contain;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 48px);
@@ -59,6 +63,7 @@
   flex: 1; min-width: 0; padding: 0.5rem 0; background: transparent; border: 0; outline: 0;
   font: 400 1rem var(--font-mono); color: var(--text-heading);
 }
+.chat-input { -webkit-user-select: text; user-select: text; } /* typing must keep working while the game locks selection elsewhere */
 .chat-input::placeholder { color: var(--text-muted); opacity: 0.8; }
 .chat-send { background: none; border: 0; padding: 0.4rem 0; font: 400 var(--fs-small) var(--font-mono); color: var(--text-heading); cursor: pointer; }
 .chat-send:disabled { color: var(--text-muted); cursor: default; }
@@ -68,7 +73,10 @@
 .chat-trap { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
 /* ---- phones and small tablets: Game / Chat tabs with an exit button ---- */
-.chat-overlay.has-tabs { padding-top: calc(3.7rem + env(safe-area-inset-top, 0px)); }
+.chat-overlay.has-tabs {
+  padding-top: calc(3.7rem + env(safe-area-inset-top, 0px));
+  align-items: flex-end; /* sits just above the keyboard, same as on phones */
+}
 .chat-tabs {
   position: absolute; top: 0; left: 0; right: 0; z-index: 20;
   display: flex; align-items: center; gap: 0.4rem;
@@ -92,13 +100,12 @@
 .has-tabs .chat-head .chat-close { display: none; }   /* the bar already has an exit button */
 
 @media (max-width: 600px) {
-  /* The overlay stays full screen. --kb (set from JS) is the keyboard's height: it lifts the chat above the keyboard */
+  /* The overlay stays full screen. --kb is already applied in the base rule above. */
   .chat-overlay {
     padding: 1rem; padding-bottom: calc(1rem + var(--kb, 0px));
     align-items: flex-end; justify-content: center;
-    transition: padding-bottom 0.15s ease-out;
   }
-  .chat-list { max-height: 52vh; }
+  .chat-list { max-height: 52vh; max-height: min(52vh, calc(100dvh - var(--kb, 0px) - 12rem)); }
   .chat-input { font-size: 16px; } /* 16px or more stops iPhones zooming the page when you tap the field */
 }
 
