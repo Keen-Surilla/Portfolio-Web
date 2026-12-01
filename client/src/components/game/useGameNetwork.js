@@ -1,3 +1,8 @@
+import {
+  bossHost,
+  receiveBoss,
+  receiveBossAttack,
+} from './boss';
 import { useEffect } from 'react';
 import { chatClient } from '../../utils/communitySupabase';
 import { WCOLS, WROWS, JUMP_MS, CHOKE_CD, BUBBLE_MS } from './constants';
@@ -17,6 +22,8 @@ export default function useGameNetwork({ active, world, identity, setOnline, map
     w.channel = channel;
     const current = () => w.channel === channel && w.mapId === mapId;
     setOnline(0);
+    w.bossReady = false;
+    let readyTimer;
 
     w.track = () => {
       const { name: n, avatar: a } = identity.current;
@@ -25,6 +32,25 @@ export default function useGameNetwork({ active, world, identity, setOnline, map
       }
     };
 
+    channel.on('broadcast', { event: 'boss-state' }, ({ payload }) => {
+      if (current() && mapId === 'boss') receiveBoss(w, payload);
+    });
+    channel.on(
+  'broadcast',
+  { event: 'boss-attack' },
+  ({ payload }) => {
+    if (!current() || mapId !== 'boss') return;
+
+    receiveBossAttack(
+      w,
+      payload,
+      performance.now()
+    );
+  }
+);
+    channel.on('broadcast', { event: 'boss-request' }, () => {
+      if (current() && mapId === 'boss' && bossHost(w) === w.id && w.boss) channel.send({type:'broadcast',event:'boss-state',payload:{id:w.id,boss:{...w.boss}}});
+    });
     channel.on('broadcast', { event: 'pos' }, ({ payload }) => {
       if (!current()) return;
       if (!payload || payload.id === w.id) return;
@@ -87,6 +113,10 @@ export default function useGameNetwork({ active, world, identity, setOnline, map
       const state = channel.presenceState();
       const ids = Object.keys(state);
       setOnline(ids.length);
+      if (mapId === 'boss' && ids.includes(w.id) && !w.bossReady && !readyTimer) {
+        channel.send({type:'broadcast',event:'boss-request',payload:{id:w.id}});
+        readyTimer = setTimeout(() => { if (current()) w.bossReady = true; }, 1200);
+      }
       ids.forEach((id) => {
         if (id === w.id) return;
         const list = state[id] || [];
@@ -111,6 +141,8 @@ export default function useGameNetwork({ active, world, identity, setOnline, map
     });
 
     return () => {
+      clearTimeout(readyTimer);
+      w.bossReady = false;
       w.subscribed = false;
       w.channel = null;
       w.track = null;
