@@ -60,7 +60,6 @@ export const makeBoss = (n = 1, attackId = 0) => ({
   facing: 0,
   castTime: 1,
   projectiles: [],
-  moving: false, 
 });
 
 export const bossHost = (w) =>
