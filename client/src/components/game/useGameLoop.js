@@ -1,3 +1,5 @@
+import { tickBoss } from './boss';
+import { drawBoss, drawBossHUD } from './bossRender';
 import { useEffect } from 'react';
 import { avatarSvg } from '../avatars';
 import { makeArt, renderWorld, drawBanner, drawRunLines } from '../../utils/gameArt';
@@ -191,6 +193,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
       const follow = Math.min(1, dt * 10);
       w.others.forEach((p) => { p.x += (p.tx - p.x) * follow; p.y += (p.ty - p.y) * follow; });
       if (hall) stepMonsters(w, dt, t);
+      else tickBoss(w, dt, t);
 
       // Fights in progress: the impacts (shake, sparks, sound), and putting everybody where they ended up
       const settle = (id, x, y) => {
@@ -395,6 +398,8 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
         fx: w.fx.map((f) => ({ x: f.x, y: f.y, age: (t - f.at) / 1000, kind: f.kind })),
       });
 
+      if (!hall) drawBoss(ctx, w.boss, sx, sy, T, t);
+
       // White speed lines rushing past the room while I sprint
       const meP = people.find((o) => o.self);
       if (meP && w.runAmt > 0.02) {
@@ -554,8 +559,14 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
         ctx.fillStyle = '#ffd76a';
         ctx.fillText(portalNear(map, w.me) ? `${coarse ? 'ACT' : '[E]'} ${gate.label}` : gate.label, gx, Math.max(ry + 34, gy - 32) + 15);
       }
-      ctx.restore();
-      raf = requestAnimationFrame(frame);
+     ctx.restore();
+
+// Render the boss HUD above the world and portal prompts.
+if (!hall) {
+  drawBossHUD(ctx, w.boss, rx, ry, rw);
+}
+
+raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
     return () => {
