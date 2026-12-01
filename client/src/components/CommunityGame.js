@@ -1,8 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
 import './CommunityGame.css';
+import './CommunityGameTouch.css';
 import { chatClient } from '../utils/communitySupabase';
 import { avatarSvg, AVATAR_COUNT } from './avatars';
 import { makeArt, renderWorld, drawBanner, drawRunLines } from '../utils/gameArt';
+
+// True while a media query matches (and updates when it changes)
+export const useMedia = (query) => {
+  const [on, setOn] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const fn = () => setOn(mq.matches);
+    fn();
+    mq.addEventListener('change', fn);
+    return () => mq.removeEventListener('change', fn);
+  }, [query]);
+  return on;
+};
 
 // The room is a fixed-size box (in tiles). Everybody sees the same room and nobody can leave it.
 const VCOLS = 15;    // the box you look through, in tiles (stays this size)
@@ -477,7 +491,19 @@ const fightPose = (s, id, tt) => {
 const measure = (d) => {
   d.w = window.innerWidth;
   d.h = window.innerHeight;
-  d.tile = Math.floor(clamp(Math.min((d.w * 0.30) / VCOLS, (d.h - 220) / VROWS), 24, 46));
+  if (d.compact) { // phone layout: the room is centred under the tab bar, the controls go along the bottom
+    const top = 56;
+    const portrait = d.h >= d.w;
+    const side = d.coarse && !portrait ? 160 : 8;   // landscape: keep the sides free for the controls
+    const dock = d.coarse && portrait ? 170 : 0;    // portrait: the controls sit under the room
+    d.tile = Math.floor(clamp(Math.min((d.w - side * 2) / VCOLS, (d.h - top - dock - 8) / VROWS), 16, 46));
+    d.ox = Math.round((d.w - VCOLS * d.tile) / 2);
+    d.oy = Math.round(top + Math.max(6, (d.h - top - dock - VROWS * d.tile) / 2));
+    return;
+  }
+  const share = d.coarse ? 0.44 : 0.30;             // tablets get a bigger room
+  const spare = d.coarse ? 270 : 220;               // and leave space under it for the controls
+  d.tile = Math.floor(clamp(Math.min((d.w * share) / VCOLS, (d.h - spare) / VROWS), 24, 46));
   d.ox = Math.round(d.w - VCOLS * d.tile - d.w * 0.06);
   d.oy = Math.round((d.h - VROWS * d.tile) / 2 + d.h * 0.03);
 };
@@ -514,7 +540,73 @@ const wrap = (ctx, text, maxW, maxLines) => {
   return lines;
 };
 
-const CommunityGame = ({ active, name, avatar, onClose }) => {
+// On-screen joystick: drag to walk in 8 directions, push right out to the edge of the ring to run.
+const Joystick = ({ onMove, onEnd }) => {
+  const ref = useRef(null);
+  const pid = useRef(null);
+  const [k, setK] = useState({ x: 0, y: 0, run: false, on: false });
+  const read = (e) => {
+    const r = ref.current.getBoundingClientRect();
+    const R = r.width / 2;
+    const dx = e.clientX - (r.left + R);
+    const dy = e.clientY - (r.top + R);
+    const len = Math.hypot(dx, dy);
+    const reach = R * 0.62; // how far the knob itself travels
+    const c = len > reach ? reach / len : 1;
+    const ux = len ? dx / len : 0;
+    const uy = len ? dy / len : 0;
+    const live = len > R * 0.22; // small dead zone in the middle
+    const run = live && len > R * 0.95;
+    setK({ x: dx * c, y: dy * c, run, on: true });
+    onMove({ l: live && ux < -0.38, r: live && ux > 0.38, u: live && uy < -0.38, d: live && uy > 0.38, run });
+  };
+  const end = () => {
+    if (pid.current === null) return;
+    pid.current = null;
+    setK({ x: 0, y: 0, run: false, on: false });
+    onEnd();
+  };
+  return (
+    <div
+      ref={ref}
+      className={`gm-stick${k.on ? ' on' : ''}${k.run ? ' run' : ''}`}
+      role="group"
+      aria-label="Move: drag the stick, push to the edge to run"
+      onPointerDown={(e) => { e.preventDefault(); pid.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); read(e); }}
+      onPointerMove={(e) => { if (pid.current === e.pointerId) read(e); }}
+      onPointerUp={(e) => { if (pid.current === e.pointerId) end(); }}
+      onPointerCancel={(e) => { if (pid.current === e.pointerId) end(); }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <svg className="gm-stick-arrows" viewBox="0 0 100 100" aria-hidden="true">
+        <path d="M50 12 L58 24 H42 Z M50 88 L58 76 H42 Z M12 50 L24 42 V58 Z M88 50 L76 42 V58 Z" />
+      </svg>
+      <span className="gm-knob" style={{ transform: `translate(${k.x}px, ${k.y}px)` }} />
+      {k.run && <span className="gm-runtag">run</span>}
+    </div>
+  );
+};
+
+const ActBtn = ({ cls, label, aria, onPress }) => {
+  const [down, setDown] = useState(false);
+  const up = () => setDown(false);
+  return (
+    <button
+      type="button"
+      className={`gm-btn ${cls}${down ? ' down' : ''}`}
+      aria-label={aria}
+      onPointerDown={(e) => { setDown(true); onPress(e); }}
+      onPointerUp={up}
+      onPointerCancel={up}
+      onPointerLeave={up}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {label}
+    </button>
+  );
+};
+
+const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden = false, onOnline }) => {
   const canvasRef = useRef(null);
   const identity = useRef({ name, avatar });
   identity.current = { name, avatar };
@@ -565,30 +657,26 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
   const [focused, setFocused] = useState(false);
   const [online, setOnline] = useState(0);
   const [layout, setLayout] = useState({ cx: 0, cy: 0, top: 0, right: 0, w: 0, h: 0 });
-  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 900px)').matches);
-
-  // The game only runs on wide screens.
-  useEffect(() => {
-    const mq = window.matchMedia('(min-width: 900px)');
-    const on = () => setWide(mq.matches);
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, []);
+  const coarse = useMedia('(pointer: coarse)');                   // a touch screen: show the joystick
+  const hasCursor = useMedia('(hover: hover) and (pointer: fine)'); // a mouse: clicking outside the room exits
+  const hiddenRef = useRef(hidden);
+  hiddenRef.current = hidden;
+  useEffect(() => { if (onOnline) onOnline(online); }, [online, onOnline]);
 
   // Place me in the room before anything connects.
   useEffect(() => {
-    if (!active || !wide) return;
+    if (!active) return;
     const w = world.current;
     if (!w.me) w.me = spawn();
     if (!w.mons || !w.mons.length) {
       w.mons = Array.from({ length: MON_N }, (_, i) => freshMonster(w.me, i));
       loadMons(w);
     }
-  }, [active, wide]);
+  }, [active]);
 
   // Live connection: who is here (presence), where they are and what they say (broadcast). Nothing is saved.
   useEffect(() => {
-    if (!chatClient || !active || !wide) return undefined;
+    if (!chatClient || !active) return undefined;
     const w = world.current;
     const channel = chatClient.channel('community-world', {
       config: { broadcast: { self: false }, presence: { key: w.id } },
@@ -680,17 +768,17 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
       w.say.clear();
       chatClient.removeChannel(channel);
     };
-  }, [active, wide]);
+  }, [active]);
 
   // Join (or update) once a name is chosen.
   useEffect(() => {
     const w = world.current;
     if (w.track) w.track();
-  }, [name, avatar, active, wide]);
+  }, [name, avatar, active]);
 
   // The chat announces each message it sends; it shows above my head and goes out to everyone else.
   useEffect(() => {
-    if (!active || !wide) return undefined;
+    if (!active) return undefined;
     const w = world.current;
     const onSay = (e) => {
       const text = safeText(e.detail && e.detail.text);
@@ -702,17 +790,19 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
     };
     window.addEventListener('community-say', onSay);
     return () => window.removeEventListener('community-say', onSay);
-  }, [active, wide]);
+  }, [active]);
 
   // Draw and move, every frame.
   useEffect(() => {
-    if (!active || !wide) return undefined;
+    if (!active) return undefined;
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
     const ctx = canvas.getContext('2d');
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = world.current;
     const d = w.dim;
+    d.compact = compact;
+    d.coarse = coarse;
     const images = new Map();
     let art = null;                              // the cached artwork, rebuilt when the tile size changes
     const light = document.createElement('canvas'); // scratch canvas for the lighting
@@ -723,6 +813,8 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
       measure(d);
       canvas.width = Math.round(d.w * dpr);
       canvas.height = Math.round(d.h * dpr);
+      canvas.style.width = `${d.w}px`;
+      canvas.style.height = `${d.h}px`;
       const rw = VCOLS * d.tile;
       const rh = VROWS * d.tile;
       light.width = Math.max(1, Math.round(rw * dpr));
@@ -745,6 +837,12 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
     };
 
     const frame = (t) => {
+      if (hiddenRef.current) { // the chat tab is showing: nothing to draw, nothing held down
+        last = t;
+        if (w.keys.size) w.keys.clear();
+        raf = requestAnimationFrame(frame);
+        return;
+      }
       const dt = Math.min(0.05, (t - last) / 1000);
       const adv = t - last; // real ms since the last frame
       last = t;
@@ -1169,7 +1267,7 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
       window.removeEventListener('resize', resize);
       w.keys.clear();
     };
-  }, [active, wide]);
+  }, [active, compact, coarse]);
 
   const setKey = (e, down) => {
     const w = world.current;
@@ -1207,73 +1305,78 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
     const y = e.clientY - r.top;
     return x >= d.ox && x <= d.ox + VCOLS * d.tile && y >= d.oy && y <= d.oy + VROWS * d.tile;
   };
-  const handleDown = (e) => { if (!insideRoom(e)) { e.preventDefault(); if (onClose) onClose(); } };
-  const handleMove = (e) => { e.currentTarget.style.cursor = insideRoom(e) ? 'pointer' : 'default'; };
+  const handleDown = (e) => { if (hasCursor && !insideRoom(e)) { e.preventDefault(); if (onClose) onClose(); } };
+  const handleMove = (e) => { if (hasCursor) e.currentTarget.style.cursor = insideRoom(e) ? 'pointer' : 'default'; };
 
-  // Touch devices get on-screen buttons (the keyboard controls stay as they are).
-  const coarse = window.matchMedia('(pointer: coarse)').matches;
-  const hold = (dir) => ({
-    onPointerDown: (e) => {
-      e.preventDefault();
-      const w = world.current;
-      if (!w.audio) w.audio = makeAudio();
-      if (w.audio && w.audio.ctx.state === 'suspended') w.audio.ctx.resume();
-      setFocused(true);
-      w.keys.add(dir);
-    },
-    onPointerUp: () => world.current.keys.delete(dir),
-    onPointerCancel: () => world.current.keys.delete(dir),
-    onPointerLeave: () => world.current.keys.delete(dir),
-  });
+  // Touch screens: the joystick sets the same keys the keyboard does.
+  const stickMove = (v) => {
+    const w = world.current;
+    if (!w.audio) w.audio = makeAudio();
+    if (w.audio && w.audio.ctx.state === 'suspended') w.audio.ctx.resume();
+    setFocused(true);
+    const set = (key, on) => { if (on) w.keys.add(key); else w.keys.delete(key); };
+    set('left', v.l); set('right', v.r); set('up', v.u); set('down', v.d); set('run', v.run);
+  };
+  const stickEnd = () => ['left', 'right', 'up', 'down', 'run'].forEach((key) => world.current.keys.delete(key));
   const tap = (flag) => (e) => {
     e.preventDefault();
+    const w = world.current;
+    if (!w.audio) w.audio = makeAudio();
+    if (w.audio && w.audio.ctx.state === 'suspended') w.audio.ctx.resume();
     setFocused(true);
     if (identity.current.name) world.current[flag] = true;
   };
 
-  if (!chatClient || !wide) return null;
+  if (!chatClient) return null;
+
+  const live = focused || coarse; // a touch screen has no keyboard focus to wait for
+  const showHint = coarse ? !name : !focused;
+  const shut = { display: hidden ? 'none' : undefined };
 
   return (
     <>
       <canvas
         ref={canvasRef}
-        className={`game-canvas${focused ? '' : ' is-blurred'}`}
+        className={`game-canvas${live ? '' : ' is-blurred'}`}
+        style={{ ...shut, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', WebkitTapHighlightColor: 'transparent' }}
         tabIndex={0}
-        aria-label="Roaming room: click, then use WASD or the arrow keys, Shift to run, Space to jump, E to attack someone nearby or hit a monster, Q for the choke ultimate"
+        aria-label="Roaming room: use WASD, the arrow keys or the on-screen joystick, Shift to run, Space to jump, E to attack someone nearby or hit a monster, Q for the choke ultimate"
         onMouseDown={handleDown}
         onMouseMove={handleMove}
+        onContextMenu={(e) => { if (coarse) e.preventDefault(); }}
         onKeyDown={(e) => setKey(e, true)}
         onKeyUp={(e) => setKey(e, false)}
         onFocus={() => setFocused(true)}
         onBlur={() => { world.current.keys.clear(); setFocused(false); }}
       />
-      <div className="game-head" style={{ top: layout.top - 34, right: layout.right }}>
-        <span>{online} online</span>
-        <span>wasd move · shift run · space jump · e attack / hit monsters · q choke</span>
-      </div>
-      {coarse && (
-        <div className="game-touch" style={{ top: layout.top + layout.h + 8, right: layout.right, width: layout.w }} onMouseDown={(e) => e.preventDefault()}>
-          <div className="game-pad">
-            <button type="button" className="gp-up" aria-label="up" {...hold('up')}>▲</button>
-            <button type="button" className="gp-left" aria-label="left" {...hold('left')}>◀</button>
-            <button type="button" className="gp-down" aria-label="down" {...hold('down')}>▼</button>
-            <button type="button" className="gp-right" aria-label="right" {...hold('right')}>▶</button>
-          </div>
-          <div className="game-acts">
-            <button type="button" onPointerDown={tap('wantJump')}>jump</button>
-            <button type="button" onPointerDown={tap('wantSlam')}>attack</button>
-            <button type="button" onPointerDown={tap('wantChoke')}>choke</button>
+      {!hidden && !compact && (
+        <div className="game-head gm-ui" style={{ top: layout.top - 34, right: layout.right }}>
+          <span>{online} online</span>
+          {!coarse && <span>wasd move · shift run · space jump · e attack / hit monsters · q choke</span>}
+        </div>
+      )}
+      {coarse && !hidden && (
+        <div
+          className={`gm-ui gm-controls ${compact ? 'is-dock' : 'is-under'}`}
+          style={compact ? undefined : { top: Math.min(layout.top + layout.h + 14, window.innerHeight - 160), right: layout.right, width: layout.w }}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <Joystick onMove={stickMove} onEnd={stickEnd} />
+          <div className="gm-acts">
+            <ActBtn cls="gm-choke" label="choke" aria="Choke ultimate" onPress={tap('wantChoke')} />
+            <ActBtn cls="gm-jump" label="jump" aria="Jump" onPress={tap('wantJump')} />
+            <ActBtn cls="gm-hit" label="hit" aria="Attack or hit a monster" onPress={tap('wantSlam')} />
           </div>
         </div>
       )}
-      {!focused && (
+      {showHint && !hidden && (
         <div className="game-hint" aria-hidden="true" style={{ left: layout.cx, top: layout.cy }}>
           {name ? (
             <>
               click to play <span className="game-dot">·</span>
               {['W', 'A', 'S', 'D'].map((c) => <kbd key={c} className="game-key">{c}</kbd>)}
             </>
-          ) : 'pick a name in the chat to play'}
+          ) : (compact ? 'pick a name in the chat tab to play' : 'pick a name in the chat to play')}
         </div>
       )}
     </>

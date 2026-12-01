@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import './CommunityChat.css';
 import { chatClient } from '../utils/communitySupabase';
 import { Avatar, AVATAR_COUNT, AVATAR_NAMES } from './avatars';
-import CommunityGame from './CommunityGame';
+import CommunityGame, { useMedia } from './CommunityGame';
 
 const NAME_KEY = 'community-chat-name';
 const AVATAR_KEY = 'community-chat-avatar';
@@ -60,6 +60,15 @@ const CommunityChat = ({ open, onClose }) => {
   const trap = useRef(null); // hidden field only bots fill in
   const listRef = useRef(null);
   const overlayRef = useRef(null);
+  const phone = useMedia('(max-width: 899px)');                       // small screens: Game and Chat become two tabs
+  const hasCursor = useMedia('(hover: hover) and (pointer: fine)');   // a mouse: clicking the empty space closes the chat
+  const [tab, setTab] = useState('chat');
+  const [unread, setUnread] = useState(0);   // messages that arrived while you were on the game tab
+  const [online, setOnline] = useState(0);
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  const phoneRef = useRef(phone);
+  phoneRef.current = phone;
 
   const load = useCallback(async () => {
     if (!chatClient) return;
@@ -82,6 +91,7 @@ const CommunityChat = ({ open, onClose }) => {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, ({ new: row }) => {
         setMessages((prev) => (prev.some((m) => m.id === row.id) ? prev : [...prev, row].slice(-SHOW_LAST)));
         setCount((c) => (typeof c === 'number' ? c + 1 : c));
+        if (phoneRef.current && tabRef.current === 'game') setUnread((u) => u + 1);
       })
       .subscribe();
     return () => { chatClient.removeChannel(channel); };
@@ -97,7 +107,7 @@ const CommunityChat = ({ open, onClose }) => {
   useEffect(() => {
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, open]);
+  }, [messages, open, tab]);
 
   // Esc closes the chat, and the page behind it does not scroll while it is open.
   useEffect(() => {
@@ -112,15 +122,16 @@ const CommunityChat = ({ open, onClose }) => {
     };
   }, [open, onClose]);
 
-  // Phones: the keyboard covers the bottom of the screen. Fit the chat to the part you can still see,
-  // so the box you type in stays right above the keyboard.
+  // Phones: the keyboard covers the bottom of the screen. The overlay always stays full screen (so the
+  // page behind never shows through); only the chat inside is lifted by the keyboard's height.
+  // Watching the visual viewport gives that height.
   useEffect(() => {
     const vv = window.visualViewport;
     const el = overlayRef.current;
     if (!open || !vv || !el) return undefined;
     const fit = () => {
-      el.style.setProperty('--vvh', `${vv.height}px`);
-      el.style.setProperty('--vvt', `${vv.offsetTop}px`);
+      const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      el.style.setProperty('--kb', `${Math.round(kb)}px`);
       const list = listRef.current;
       if (list) list.scrollTop = list.scrollHeight;
     };
@@ -133,6 +144,14 @@ const CommunityChat = ({ open, onClose }) => {
     };
   }, [open]);
 
+  // Each time it opens on a phone: start on the game if you already have a name, otherwise on the chat to pick one.
+  useEffect(() => {
+    if (open) { setTab(name ? 'game' : 'chat'); setUnread(0); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const showTab = (t) => { setTab(t); if (t === 'chat') setUnread(0); };
+
   const saveName = (e) => {
     e.preventDefault();
     const n = cleanName(nameDraft);
@@ -142,6 +161,7 @@ const CommunityChat = ({ open, onClose }) => {
     setError('');
     try { localStorage.setItem(NAME_KEY, n); localStorage.setItem(AVATAR_KEY, String(avatarDraft)); } catch (err) {}
     window.dispatchEvent(new Event('community-identity')); // lets the sidebar update my avatar
+    if (phoneRef.current) setTab('game'); // name picked: straight into the game
   };
 
   const send = async (e) => {
@@ -167,15 +187,37 @@ const CommunityChat = ({ open, onClose }) => {
   if (!open) return null;
 
   return (
-    <div className="chat-overlay" ref={overlayRef} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <CommunityGame active={open} name={name} avatar={avatar} onClose={onClose} />
-      <div className="chat-wrap" role="dialog" aria-modal="true" aria-label="Community chat">
+    <div
+      className={`chat-overlay${phone ? ' has-tabs' : ''}`}
+      ref={overlayRef}
+      onMouseDown={(e) => { if (hasCursor && e.target === e.currentTarget) onClose(); }}
+    >
+      <CommunityGame
+        active={open}
+        name={name}
+        avatar={avatar}
+        onClose={onClose}
+        compact={phone}
+        hidden={phone && tab === 'chat'}
+        onOnline={setOnline}
+      />
+      {phone && (
+        <div className="chat-tabs" role="tablist" aria-label="Game or chat">
+          <button type="button" role="tab" aria-selected={tab === 'game'} className={`chat-tab${tab === 'game' ? ' on' : ''}`} onClick={() => showTab('game')}>game</button>
+          <button type="button" role="tab" aria-selected={tab === 'chat'} className={`chat-tab${tab === 'chat' ? ' on' : ''}`} onClick={() => showTab('chat')}>
+            chat{unread > 0 && <span className="chat-badge">{unread > 9 ? '9+' : unread}</span>}
+          </button>
+          <span className="chat-online">{online} online</span>
+          <button type="button" className="chat-exit" onClick={onClose} aria-label="Exit">exit ✕</button>
+        </div>
+      )}
+      <div className={`chat-wrap${phone && tab === 'game' ? ' is-away' : ''}`} role="dialog" aria-modal="true" aria-label="Community chat">
         <div className="chat-head">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
           </svg>
           <span>{typeof count === 'number' ? `${count} messages` : 'community chat'}</span>
-          <button type="button" className="chat-close" onClick={onClose} aria-label="Close chat">esc ✕</button>
+          <button type="button" className="chat-close" onClick={onClose} aria-label="Close chat">{hasCursor ? 'esc ✕' : 'exit ✕'}</button>
         </div>
 
         {!chatClient ? (

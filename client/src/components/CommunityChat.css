@@ -67,11 +67,36 @@
 /* Spam trap: off-screen, invisible to people */
 .chat-trap { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
+/* ---- phones and small tablets: Game / Chat tabs with an exit button ---- */
+.chat-overlay.has-tabs { padding-top: calc(3.7rem + env(safe-area-inset-top, 0px)); }
+.chat-tabs {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 20;
+  display: flex; align-items: center; gap: 0.4rem;
+  padding: calc(0.65rem + env(safe-area-inset-top, 0px)) 0.9rem 0.65rem;
+  font: 400 0.85rem var(--font-mono);
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+}
+.chat-tab, .chat-exit {
+  position: relative; min-height: 38px; padding: 0.4rem 0.95rem; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: transparent; color: var(--text-muted); font: inherit;
+}
+.chat-tab.on { background: rgba(127, 127, 127, 0.16); color: var(--text-heading); border-color: var(--text-heading); }
+.chat-tab:focus-visible, .chat-exit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chat-exit { margin-left: auto; color: var(--text-heading); }
+.chat-online { margin-left: 0.4rem; font-size: 0.72rem; color: var(--text-muted); white-space: nowrap; }
+.chat-badge {
+  display: inline-block; min-width: 1.1rem; margin-left: 0.4rem; padding: 0 0.35rem; border-radius: 999px;
+  background: var(--accent); color: var(--bg); font-size: 0.7rem; line-height: 1.1rem; text-align: center;
+}
+.chat-wrap.is-away { display: none; }                 /* the game tab is showing */
+.has-tabs .chat-head .chat-close { display: none; }   /* the bar already has an exit button */
+
 @media (max-width: 600px) {
-  /* --vvh / --vvt are set from JS to the visible part of the screen, so the keyboard never covers the typing box */
+  /* The overlay stays full screen. --kb (set from JS) is the keyboard's height: it lifts the chat above the keyboard */
   .chat-overlay {
-    top: var(--vvt, 0px); bottom: auto; height: var(--vvh, 100dvh);
-    padding: 1rem; align-items: flex-end; justify-content: center;
+    padding: 1rem; padding-bottom: calc(1rem + var(--kb, 0px));
+    align-items: flex-end; justify-content: center;
+    transition: padding-bottom 0.15s ease-out;
   }
   .chat-list { max-height: 52vh; }
   .chat-input { font-size: 16px; } /* 16px or more stops iPhones zooming the page when you tap the field */
