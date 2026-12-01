@@ -11,21 +11,27 @@ export const BOSS_NORMAL_DAMAGE = 25;
 export const BOSS_ULT_DAMAGE = 150;
 export const BOSS_RESET_SECONDS = 10;
 
+
 function createEncounterId() {
-  if (typeof globalThis.crypto?.randomUUID === 'function') {
-    return globalThis.crypto.randomUUID();
+  if (
+    typeof window !== 'undefined' &&
+    window.crypto &&
+    typeof window.crypto.randomUUID === 'function'
+  ) {
+    return window.crypto.randomUUID();
   }
 
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(
     /[xy]/g,
     (c) => {
-      const r = Math.random() * 16 | 0;
-      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      const r = Math.floor(Math.random() * 16);
+      const v = c === 'x' ? r : (r & 0x3) | 0x8;
 
       return v.toString(16);
     }
   );
 }
+
 
 export const makeBoss = (n = 1, attackId = 0) => ({
   x: WCOLS / 2,
