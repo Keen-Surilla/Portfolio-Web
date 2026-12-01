@@ -109,18 +109,40 @@ const CommunityChat = ({ open, onClose }) => {
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, open, tab]);
 
-  // Esc closes the chat, and the page behind it does not scroll while it is open.
+  // Esc closes the chat, and the page behind it is frozen while it is open. Safari ignores overflow:hidden on the
+  // body when a field is focused (it scrolls the page to reveal the field), so the body is pinned in place instead
+  // and the scroll position is restored on close.
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.body.classList.add('community-open'); // hides the floating assistant button (see PortfolioBot.css)
+    const body = document.body;
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    const prev = {
+      overflow: body.style.overflow, position: body.style.position, top: body.style.top,
+      left: body.style.left, right: body.style.right, width: body.style.width,
+    };
+    body.style.overflow = 'hidden';
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+    body.classList.add('community-open'); // hides the floating assistant button (see PortfolioBot.css)
+    // On phones (chat and game tabs), dragging anywhere except the message list must not move anything.
+    const el = overlayRef.current;
+    const stopDrag = (e) => {
+      if (!phoneRef.current) return;
+      if (e.target && e.target.closest && e.target.closest('.chat-list')) return;
+      e.preventDefault();
+    };
+    if (el) el.addEventListener('touchmove', stopDrag, { passive: false });
     return () => {
       window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
-      document.body.classList.remove('community-open');
+      if (el) el.removeEventListener('touchmove', stopDrag);
+      Object.assign(body.style, prev);
+      body.classList.remove('community-open');
+      window.scrollTo({ top: scrollY, left: 0, behavior: 'instant' });
     };
   }, [open, onClose]);
 
@@ -139,7 +161,21 @@ const CommunityChat = ({ open, onClose }) => {
     let raf = 0;
     let timers = [];
     let lastKey = '';
+    let pinRaf = 0;
+    let pinUntil = 0;
     const last = {};
+    // While the chat box grows or shrinks with the keyboard, keep the newest message stuck to the bottom of the
+    // list on every frame, so the messages glide with the box instead of jumping.
+    const pin = (ms = 450) => {
+      pinUntil = performance.now() + ms;
+      if (pinRaf) return;
+      const step = () => {
+        const list = listRef.current;
+        if (list) list.scrollTop = list.scrollHeight;
+        pinRaf = performance.now() < pinUntil ? requestAnimationFrame(step) : 0;
+      };
+      pinRaf = requestAnimationFrame(step);
+    };
     const setVar = (k, v) => {
       if (last[k] === v) return; // only touch the DOM when something really changed
       last[k] = v;
@@ -161,10 +197,9 @@ const CommunityChat = ({ open, onClose }) => {
       setVar('--vvh', zoomed ? null : `${Math.round(vv.height)}px`);
       mark();
       const key = `${kb}|${top}|${typing}`;
-      if (key !== lastKey) { // only jump to the newest message when the layout really changed
+      if (key !== lastKey) { // only re-pin to the newest message when the layout really changed
         lastKey = key;
-        const list = listRef.current;
-        if (list) list.scrollTop = list.scrollHeight;
+        pin();
       }
     };
     const fit = () => { if (!raf) raf = requestAnimationFrame(apply); }; // at most one update per frame
@@ -176,8 +211,8 @@ const CommunityChat = ({ open, onClose }) => {
         fit();
       }, ms));
     };
-    const onFocusIn = (e) => { if (e.target && e.target.tagName === 'INPUT') { focused = true; mark(); fit(); settle(false); } };
-    const onFocusOut = (e) => { if (!e.relatedTarget || e.relatedTarget.tagName !== 'INPUT') { focused = false; mark(); fit(); settle(true); } };
+    const onFocusIn = (e) => { if (e.target && e.target.tagName === 'INPUT') { focused = true; mark(); pin(); fit(); settle(false); } };
+    const onFocusOut = (e) => { if (!e.relatedTarget || e.relatedTarget.tagName !== 'INPUT') { focused = false; mark(); pin(); fit(); settle(true); } };
     apply();
     vv.addEventListener('resize', fit);
     vv.addEventListener('scroll', fit);
@@ -185,6 +220,7 @@ const CommunityChat = ({ open, onClose }) => {
     el.addEventListener('focusout', onFocusOut);
     return () => {
       if (raf) cancelAnimationFrame(raf);
+      if (pinRaf) cancelAnimationFrame(pinRaf);
       timers.forEach(clearTimeout);
       vv.removeEventListener('resize', fit);
       vv.removeEventListener('scroll', fit);
@@ -211,7 +247,6 @@ const CommunityChat = ({ open, onClose }) => {
     setError('');
     try { localStorage.setItem(NAME_KEY, n); localStorage.setItem(AVATAR_KEY, String(avatarDraft)); } catch (err) {}
     window.dispatchEvent(new Event('community-identity')); // lets the sidebar update my avatar
-    if (phoneRef.current) setTab('game'); // name picked: straight into the game
   };
 
   const send = async (e) => {
@@ -239,6 +274,7 @@ const CommunityChat = ({ open, onClose }) => {
   return (
     <div
       className={`chat-overlay${phone ? ' has-tabs' : ''}`}
+      data-tab={phone ? tab : undefined}
       ref={overlayRef}
       onMouseDown={(e) => { if (hasCursor && e.target === e.currentTarget) onClose(); }}
     >

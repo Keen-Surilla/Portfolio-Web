@@ -13,7 +13,24 @@
   animation: chat-in 0.18s ease-out;
 }
 @keyframes chat-in { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .chat-overlay { animation: none; } }
+
+/* One shared motion for everything that moves with the keyboard (same feel as an iPhone sheet sliding up).
+   The padding is what lifts the chat, so animating it makes the chat glide up instead of jumping. */
+.chat-overlay {
+  --kb-dur: 0.32s;
+  --kb-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  transition: padding-top var(--kb-dur) var(--kb-ease), padding-bottom var(--kb-dur) var(--kb-ease);
+}
+/* The message list shrinks and grows in step with it (JS keeps the newest message pinned to the bottom meanwhile) */
+.chat-list { transition: max-height var(--kb-dur) var(--kb-ease); }
+/* When the chat opens (or you come back to its tab) it slides up into place */
+@keyframes chat-up { from { transform: translateY(32px); } to { transform: none; } }
+.chat-wrap { animation: chat-up var(--kb-dur) var(--kb-ease) both; }
+@media (prefers-reduced-motion: reduce) {
+  .chat-overlay { animation: none; transition: none; }
+  .chat-list { transition: none; }
+  .chat-wrap { animation: none; }
+}
 
 .chat-wrap { position: relative; z-index: 2; width: 100%; max-width: 440px; max-height: 100%; display: flex; flex-direction: column; }
 
@@ -75,12 +92,17 @@
 .chat-trap { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
 /* ---- phones and small tablets: Game / Chat tabs with an exit button ---- */
+/* On phones the background is solid on both tabs (chat and game), so the page behind can't show through or look like it is moving. */
+.chat-overlay.has-tabs {
+  background: var(--bg);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
 .chat-overlay.has-tabs {
   padding-top: calc(3.7rem + env(safe-area-inset-top, 0px) + var(--vvt, 0px));
   align-items: flex-end; /* sits just above the keyboard, same as on phones */
 }
 /* While you type (keyboard up) the tab bar and exit button slide away; the chat gets the whole screen. JS sets data-typing. */
-.chat-tabs { transition: transform 0.18s ease-out, opacity 0.18s ease-out; }
+.chat-tabs { transition: transform var(--kb-dur) var(--kb-ease), opacity var(--kb-dur) var(--kb-ease), top var(--kb-dur) var(--kb-ease); }
 .chat-overlay[data-typing="true"] .chat-tabs { transform: translateY(-110%); opacity: 0; pointer-events: none; }
 .chat-overlay.has-tabs[data-typing="true"] { padding-top: calc(0.75rem + env(safe-area-inset-top, 0px) + var(--vvt, 0px)); }
 .chat-overlay[data-typing="true"] .chat-list { max-height: calc(var(--vvh, 100dvh) - 8.5rem - env(safe-area-inset-top, 0px)); }
