@@ -534,13 +534,25 @@ if (!hall && !portal && !locked) {
         }
       }
 
-      // Remote player interpolation
-      const follow = Math.min(1, dt * 10);
+     
+// Frame-rate-independent remote player interpolation.
+const follow = 1 - Math.exp(-14 * dt);
 
-      w.others.forEach((p) => {
-        p.x += (p.tx - p.x) * follow;
-        p.y += (p.ty - p.y) * follow;
-      });
+w.others.forEach((p) => {
+  const dx = (p.tx - p.x) * WCOLS;
+  const dy = (p.ty - p.y) * WROWS;
+
+  const distance = Math.hypot(dx, dy);
+
+  if (distance < .015) {
+    p.x = p.tx;
+    p.y = p.ty;
+  } else {
+    p.x += (p.tx - p.x) * follow;
+    p.y += (p.ty - p.y) * follow;
+  }
+});
+
 
       // Map-specific enemies and damage
    if (hall) {

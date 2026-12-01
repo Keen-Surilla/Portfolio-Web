@@ -24,6 +24,7 @@ export default function useGameNetwork({ active, world, identity, setOnline, map
     setOnline(0);
     w.bossReady = false;
     let readyTimer;
+    let positionTimer;
 
     w.track = () => {
       const { name: n, avatar: a } = identity.current;
@@ -31,6 +32,39 @@ export default function useGameNetwork({ active, world, identity, setOnline, map
         channel.track({ name: n, avatar: a, x: w.me.x / WCOLS, y: w.me.y / WROWS });
       }
     };
+
+
+const sendPosition = () => {
+  if (
+    !current() ||
+    !w.subscribed ||
+    !w.me ||
+    !identity.current.name
+  ) return;
+
+  channel.send({
+    type: 'broadcast',
+    event: 'pos',
+    payload: {
+      id: w.id,
+      x: +(w.me.x / WCOLS).toFixed(4),
+      y: +(w.me.y / WROWS).toFixed(4),
+      r: w.meMoving && w.keys.has('run') ? 1 : 0,
+    },
+  });
+};
+
+// Existing players respond when someone joins.
+channel.on(
+  'broadcast',
+  { event: 'position-request' },
+  ({ payload }) => {
+    if (!current() || payload?.id === w.id) return;
+
+    sendPosition();
+  }
+);
+
 
     channel.on('broadcast', { event: 'boss-state' }, ({ payload }) => {
       if (current() && mapId === 'boss') receiveBoss(w, payload);
@@ -112,6 +146,19 @@ export default function useGameNetwork({ active, world, identity, setOnline, map
       if (!current()) return;
       const state = channel.presenceState();
       const ids = Object.keys(state);
+      const hasNewPlayers = ids.some(
+  id => id !== w.id && !w.others.has(id)
+);
+
+if (hasNewPlayers && w.subscribed) {
+  sendPosition();
+
+  channel.send({
+    type: 'broadcast',
+    event: 'position-request',
+    payload: { id: w.id },
+  });
+}
       setOnline(ids.length);
       if (mapId === 'boss' && ids.includes(w.id) && !w.bossReady && !readyTimer) {
         channel.send({type:'broadcast',event:'boss-request',payload:{id:w.id}});
@@ -136,12 +183,36 @@ export default function useGameNetwork({ active, world, identity, setOnline, map
       });
     });
 
-    channel.subscribe((status) => {
-      if (current() && status === 'SUBSCRIBED') { w.subscribed = true; w.track(); }
+   
+channel.subscribe((status) => {
+  if (!current()) return;
+
+  if (status === 'SUBSCRIBED') {
+    w.subscribed = true;
+
+    w.track();
+    sendPosition();
+
+    channel.send({
+      type: 'broadcast',
+      event: 'position-request',
+      payload: { id: w.id },
     });
 
+    clearInterval(positionTimer);
+
+    positionTimer = setInterval(() => {
+      sendPosition();
+    }, 1000);
+  } else {
+    w.subscribed = false;
+    clearInterval(positionTimer);
+  }
+});
+
+
     return () => {
-      clearTimeout(readyTimer);
+      clearInterval(positionTimer);
       w.bossReady = false;
       w.subscribed = false;
       w.channel = null;
