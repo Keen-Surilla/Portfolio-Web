@@ -1,5 +1,15 @@
-
-import { tickBoss } from './boss';
+import {
+  tickBoss,
+  attackBoss,
+  BOSS_ATTACK_RANGE,
+} from './boss';
+import {
+  updateBossEffects,
+  resetBossEffects,
+  bossHitReaction,
+  drawBossEffects,
+  drawBossDamageNumbers,
+} from './bossEffects';
 import { drawBoss, drawBossHUD } from './bossRender';
 import { useEffect } from 'react';
 import { avatarSvg } from '../avatars';
@@ -9,6 +19,12 @@ import {
   drawBanner,
   drawRunLines,
 } from '../../utils/gameArt';
+import {
+  drawBossSkills,
+  drawRootedPlayer,
+} from './bossSkillRender';
+
+import { isPlayerRooted } from './playerHealth';
 
 import {
   VCOLS, VROWS, WCOLS, WROWS,
@@ -218,10 +234,12 @@ export default function useGameLoop({
             (q) => q.a === w.id || q.v === w.id
           );
 
-        if (locked) {
-          dx = 0;
-          dy = 0;
-        }
+      const rooted = isPlayerRooted(w, t);
+
+if (locked || rooted) {
+  dx = 0;
+  dy = 0;
+}
 
         if (dx && dy) {
           dx *= 0.7071;
@@ -308,10 +326,11 @@ export default function useGameLoop({
 
         // Jump
         if (
-          w.wantJump &&
-          !locked &&
-          t - w.jumpAt > JUMP_MS
-        ) {
+  w.wantJump &&
+  !locked &&
+  !rooted &&
+  t - w.jumpAt > JUMP_MS
+) {
           w.jumpAt = t;
 
           playJump(w.audio);
@@ -330,7 +349,12 @@ export default function useGameLoop({
         // Portal interaction
         const portal = portalNear(map, me);
 
-        if (w.wantSlam && portal && !locked) {
+        if (
+  w.wantSlam &&
+  portal &&
+  !locked &&
+  !rooted
+) {
           w.wantSlam = false;
 
           enterPortal(w, portal, setMapId);
@@ -338,6 +362,28 @@ export default function useGameLoop({
           raf = requestAnimationFrame(frame);
           return;
         }
+
+        // Cooperative boss combat
+if (!hall && !portal && !locked) {
+  if (w.wantChoke) {
+    if (attackBoss(w, 'ultimate', t)) {
+      playChoke(w.audio);
+
+      w.shakeUntil = t + 350;
+      w.shakeAmp = 7;
+    }
+  } else if (w.wantSlam) {
+    if (attackBoss(w, 'normal', t)) {
+      playPunch(w.audio);
+
+      w.shakeUntil = t + 120;
+      w.shakeAmp = 2;
+    }
+  }
+
+  w.wantSlam = false;
+  w.wantChoke = false;
+}
 
         // Combat targeting
         w.target = null;
@@ -497,12 +543,14 @@ export default function useGameLoop({
       });
 
       // Map-specific enemies and damage
-      if (hall) {
-        stepMonsters(w, dt, t);
-      } else {
-        tickBoss(w, dt, t);
-        checkBossDamage(w, t);
-      }
+   if (hall) {
+  stepMonsters(w, dt, t);
+  resetBossEffects(w);
+} else {
+  tickBoss(w, dt, t);
+  checkBossDamage(w, t);
+  updateBossEffects(w, dt, t);
+}
 
       // Resolve combat positions
       const settle = (id, x, y) => {
@@ -1122,9 +1170,45 @@ export default function useGameLoop({
       });
 
       // Render procedural boss
-      if (!hall) {
-        drawBoss(ctx, w.boss, sx, sy, T, t);
-      }
+   if (!hall) {
+  const reaction = bossHitReaction(w, t);
+
+  ctx.save();
+
+  ctx.translate(
+    reaction.recoil * T * .12,
+    0
+  );
+
+  if (reaction.flash > 0) {
+    ctx.filter =
+      `brightness(${1 + reaction.flash * 1.8})`;
+  }
+
+  drawBoss(ctx, w.boss, sx, sy, T, t);
+
+  ctx.restore();
+
+  drawBossEffects(ctx, w, sx, sy, T);
+
+  drawBossSkills(
+  ctx,
+  w.boss,
+  sx,
+  sy,
+  T,
+  t
+);
+
+drawRootedPlayer(
+  ctx,
+  w,
+  sx,
+  sy,
+  T,
+  t
+);
+}
 
       // Sprint lines
       const meP = people.find((o) => o.self);
@@ -1616,39 +1700,154 @@ export default function useGameLoop({
       ctx.restore();
 
       // Boss chamber HUD
-      if (!hall) {
-        drawBossHUD(
-          ctx,
-          w.boss,
-          sx,
-          sy,
-          T,
-          rx,
-          ry,
-          rw,
-          rh
-        );
+      // Boss chamber HUD
+if (!hall) {
+  drawBossHUD(
+    ctx,
+    w.boss,
+    sx,
+    sy,
+    T,
+    rx,
+    ry,
+    rw,
+    rh
+  );
 
-        drawPlayerHealth(
-          ctx,
-          w,
-          rx,
-          ry,
-          rw,
-          rh,
-          t
-        );
+  drawPlayerHealth(
+    ctx,
+    w,
+    rx,
+    ry,
+    rw,
+    rh,
+    t
+  );
 
-        drawDeathOverlay(
-          ctx,
-          w,
-          rx,
-          ry,
-          rw,
-          rh,
-          t
-        );
-      }
+  const boss = w.boss;
+
+  if (boss && me && !health.dead) {
+    const distance = Math.hypot(
+      me.x - boss.x,
+      me.y - boss.y
+    );
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (boss.dead) {
+      const label = 'VICTORY!';
+      const remaining = Math.max(
+        0,
+        Math.ceil(10 - boss.timer)
+      );
+
+      ctx.fillStyle = 'rgba(20,12,28,.75)';
+
+      ctx.fillRect(
+        rx,
+        ry + rh / 2 - 45,
+        rw,
+        90
+      );
+
+      ctx.font = 'bold 24px monospace';
+      ctx.fillStyle = '#ffd76a';
+
+      ctx.fillText(
+        label,
+        rx + rw / 2,
+        ry + rh / 2 - 18
+      );
+
+      ctx.font = '11px monospace';
+      ctx.fillStyle = '#ffffff';
+
+      ctx.fillText(
+        'Dread King defeated',
+        rx + rw / 2,
+        ry + rh / 2 + 6
+      );
+
+      ctx.fillText(
+        `Next encounter in ${remaining}s`,
+        rx + rw / 2,
+        ry + rh / 2 + 24
+      );
+    } else if (
+      distance <= BOSS_ATTACK_RANGE &&
+      !portalNear(map, me)
+    ) {
+      const ready =
+        t - w.lastChoke >= CHOKE_CD;
+
+      const label = coarse
+        ? ready ? 'HIT / ULT' : 'HIT'
+        : ready ? '[E] HIT · [Q] ULT' : '[E] HIT';
+
+      const x = clamp(
+        sx(boss.x),
+        rx + 65,
+        rx + rw - 65
+      );
+
+      const y = clamp(
+        sy(boss.y) + T * .65,
+        ry + 40,
+        ry + rh - 48
+      );
+
+      ctx.font = 'bold 10px monospace';
+
+      const width =
+        ctx.measureText(label).width + 16;
+
+      ctx.fillStyle = '#170f22';
+      ctx.strokeStyle = '#ffd76a';
+      ctx.lineWidth = 1;
+
+      roundRect(
+        ctx,
+        x - width / 2,
+        y - 9,
+        width,
+        18,
+        5
+      );
+
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffd76a';
+      ctx.fillText(label, x, y);
+    }
+
+    ctx.restore();
+  }
+
+  drawBossDamageNumbers(
+  ctx,
+  w,
+  sx,
+  sy,
+  T,
+  rx,
+  ry,
+  rw,
+  rh
+);
+
+  drawDeathOverlay(
+    ctx,
+    w,
+    rx,
+    ry,
+    rw,
+    rh,
+    t
+  );
+}
 
       // Schedule next frame
       raf = requestAnimationFrame(frame);

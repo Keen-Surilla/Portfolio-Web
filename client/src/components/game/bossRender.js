@@ -1,3 +1,4 @@
+import { drawBossSword } from './bossSkillRender';
 
 const COLORS = {
   outline: '#151020',
@@ -21,8 +22,19 @@ export function drawBoss(g, b, sx, sy, T, t) {
 
   g.save();
 
+  // Fade the boss after defeat
+if (b.dead) {
+  g.globalAlpha = Math.max(
+    0,
+    1 - b.timer / 1.5
+  );
+}
+
   // Attack warning and slam area
-  if (b.state === 'telegraph' || b.state === 'slam') {
+if (
+  (b.skill === 'slam' || !b.skill) &&
+  (b.state === 'telegraph' || b.state === 'slam')
+) {
     g.beginPath();
     g.arc(
       sx(b.slamX),
@@ -137,31 +149,8 @@ export function drawBoss(g, b, sx, sy, T, t) {
   p(9, -27, 5, 2, C.light);
   p(11, -23, 4, 3, C.dark);
 
-  // Right arm
-  p(11, -21, 6, 8, C.outline);
-  p(12, -20, 4, 6, C.armor);
-  p(14, -20, 2, 4, C.light);
-
-  // Right gauntlet
-  p(12, -14, 7, 5, C.outline);
-  p(13, -13, 5, 3, C.purple);
-
-  // Glowing blade
-  p(17, -13, 4, 3, C.dark);
-  p(20, -14, 3, 3, C.blade);
-  p(23, -16, 3, 3, C.blade);
-  p(26, -18, 2, 3, C.blade);
-  p(21, -14, 2, 1, C.bladeLight);
-  p(24, -16, 2, 1, C.bladeLight);
-  p(27, -19, 1, 2, C.bladeLight);
-
-  // Left curved horn
-  p(-8, -34, 4, 8, C.outline);
-  p(-11, -37, 4, 7, C.outline);
-  p(-14, -39, 5, 4, C.outline);
-  p(-13, -38, 4, 2, C.light);
-  p(-10, -36, 3, 5, C.purple);
-  p(-7, -33, 2, 5, C.armor);
+// Animated right arm and sword
+drawBossSword(g, b, C);
 
   // Right curved horn
   p(4, -34, 4, 8, C.outline);
@@ -220,7 +209,7 @@ export function drawBoss(g, b, sx, sy, T, t) {
 export function drawBossHUD(
   g, b, sx, sy, T, rx, ry, rw, rh
 ) {
-  if (!b || b.maxHp <= 0) return;
+if (!b || b.dead || b.maxHp <= 0) return;
 
   const bossX = sx(b.x);
   const bossY = sy(b.y);

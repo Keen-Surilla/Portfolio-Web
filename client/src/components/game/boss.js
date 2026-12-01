@@ -5,7 +5,13 @@ import {
   PUNCH_CD,
   CHOKE_CD,
 } from './constants';
-
+import {
+  BOSS_SKILLS,
+  chooseBossSkill,
+  beginBossSkill,
+  releaseBossSkill,
+  updateBossProjectiles,
+} from './bossSkills';
 export const BOSS_ATTACK_RANGE = 2;
 export const BOSS_NORMAL_DAMAGE = 25;
 export const BOSS_ULT_DAMAGE = 150;
@@ -48,14 +54,24 @@ export const makeBoss = (n = 1, attackId = 0) => ({
   hitId: 0,
   encounterId: createEncounterId(),
   cooldowns: {},
+  skill: null,
+  lastSkill: null,
+  facing: 0,
+  castTime: 1,
+  projectiles: [],
 });
 
 export const bossHost = (w) =>
   [w.id, ...w.others.keys()].sort()[0];
 
 // Boss movement and attack state machine
+
 export function updateBoss(b, players, dt) {
-  if (b.dead || !players.length) return b;
+  if (b.dead) return b;
+
+  updateBossProjectiles(b, dt);
+
+  if (!players.length) return b;
 
   const ratio = b.hp / b.maxHp;
 
@@ -75,41 +91,53 @@ export function updateBoss(b, players, dt) {
 
     const dx = p.x - b.x;
     const dy = p.y - b.y;
-    const d = Math.hypot(dx, dy);
+    const distance = Math.hypot(dx, dy);
+
+    b.facing = Math.atan2(dy, dx);
+
+    const recovery =
+      b.phase === 3 ? 1.4 :
+      b.phase === 2 ? 2 :
+      2.5;
+
+    if (b.timer >= recovery) {
+      const skill = chooseBossSkill(b, distance);
+
+      if (skill) {
+        beginBossSkill(b, skill, p);
+        return b;
+      }
+    }
 
     const step = Math.min(
-      Math.max(0, d - .8),
+      Math.max(0, distance - 1.4),
       (1.25 + b.phase * .375) * dt
     );
 
-    if (d) {
-      b.x += dx / d * step;
-      b.y += dy / d * step;
+    if (distance > 0) {
+      b.x += dx / distance * step;
+      b.y += dy / distance * step;
     }
 
-    if (b.timer >= 3) {
-      b.state = 'telegraph';
-      b.timer = 0;
-      b.slamX = p.x;
-      b.slamY = p.y;
-      b.attackId++;
+  } else if (b.state === 'telegraph') {
+    if (b.timer >= (b.castTime || 1)) {
+      releaseBossSkill(b);
     }
-  } else if (
-    b.state === 'telegraph' &&
-    b.timer >= 1
-  ) {
-    b.state = 'slam';
-    b.timer = 0;
-  } else if (
-    b.state === 'slam' &&
-    b.timer >= .35
-  ) {
-    b.state = 'chase';
-    b.timer = 0;
+
+  } else if (b.state === 'slam') {
+    const skill = BOSS_SKILLS[b.skill] ||
+      BOSS_SKILLS.slam;
+
+    if (b.timer >= skill.duration) {
+      b.state = 'chase';
+      b.timer = 0;
+      b.skill = null;
+    }
   }
 
   return b;
 }
+
 
 // Send authoritative boss state
 function broadcastBoss(w) {
@@ -202,11 +230,12 @@ export function receiveBossAttack(w, payload, now) {
     ratio > .66 ? 1 :
     ratio > .33 ? 2 : 3;
 
-  if (b.hp === 0) {
+    if (b.hp === 0) {
     b.dead = true;
     b.state = 'defeated';
     b.timer = 0;
-  }
+    b.projectiles = [];
+    }
 
   broadcastBoss(w);
 
