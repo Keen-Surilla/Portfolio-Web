@@ -1,9 +1,12 @@
 import { MAPS, portalNear } from './maps';
 import { WCOLS, WROWS } from './constants';
+import { resetPlayerHealth } from './playerHealth';
 
 export function changeRoom(w, to, setMapId) {
   if (!MAPS[to] || w.mapId === to) return;
   w.mapId = to;
+  resetPlayerHealth(w);
+  w.boss = null; w.bossReady = false; w.bossSent = -Infinity;
   w.subscribed = false;
   w.me = { ...MAPS[to].spawn };
   w.others.clear(); w.say.clear(); w.safe.clear();
