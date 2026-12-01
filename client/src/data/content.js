@@ -38,7 +38,7 @@ export const projects = [
     badges: ['Mobile app', 'UI/UX'],
     description: 'Developed Flutter navigation interfaces and helped resolve route calculation and jeepney recommendation errors to support commuters in finding suitable routes across Iloilo City.',
     technologies: ['Flutter', 'Dart', 'Figma'],
-    image: img('carsada.jpg'),
+    image: img('carsada.png'),
     link: 'https://carsadawebsite.vercel.app/',
   },
   {
@@ -46,7 +46,7 @@ export const projects = [
     badges: ['Web app', 'Full-stack'],
     description: 'Developing a document management system for athlete eligibility verification across member institutions, featuring role-based access control and multi-slot document uploads.',
     technologies: ['React', 'TypeScript', 'Tailwind CSS', 'Supabase', 'RBAC'],
-    image: img('iloprisaa.png'),
+    image: img('iloprisaa_mockup.png'),
     link: 'https://iloprisaa.vercel.app/',
   },
   {
@@ -66,7 +66,7 @@ export const moreProjects = [
     badges: ['Branding', 'Logo design'],
     description: 'Designed the logo for a recycling rewards platform, establishing an initial visual identity for the project.',
     technologies: ['Figma', 'Logo Design', 'UI/UX Design'],
-    image: img('project2.png'),
+    image: img('boteco.png'),
     link: 'https://www.figma.com/design/5ubN5RoLgjlHjOJ5JjJkuq/Prototype-Boteco?node-id=0-1&t=n5eENYjZPjDNt1bg-1',
   },
   {
