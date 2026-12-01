@@ -124,11 +124,10 @@ const CommunityChat = ({ open, onClose }) => {
     };
   }, [open, onClose]);
 
-  // Phones: the keyboard covers the bottom of the screen. The overlay always stays full screen (so the
-  // page behind never shows through) and is fitted to the *visible* area (the visual viewport).
-  // Browsers scroll the visible area when you focus a field, and sometimes leave it scrolled after the
-  // keyboard closes. That offset (vv.offsetTop) must be included, or the top of the chat ends up
-  // off-screen the second time you tap the field.
+  // Phones: the keyboard covers the bottom of the screen. The overlay itself always stays full screen and
+  // never moves; only the chat inside is padded so it sits in the part of the screen you can actually see
+  // (the visual viewport). The browser scrolls the visible area while a field is focused, so that offset
+  // (--vvt) is used only while typing and is forced back to 0 the moment typing ends.
   useEffect(() => {
     const vv = window.visualViewport;
     const el = overlayRef.current;
@@ -137,37 +136,55 @@ const CommunityChat = ({ open, onClose }) => {
     // chat gets the whole screen. They come back when you tap Done (the keyboard closes and the field loses focus).
     let kbOpen = false;
     let focused = false;
+    let raf = 0;
     let timers = [];
-    const mark = () => { el.dataset.typing = phoneRef.current && (kbOpen || focused) ? 'true' : 'false'; };
-    const fit = () => {
-      const zoomed = vv.scale > 1.01; // pinch-zoomed: leave the layout alone
-      const top = zoomed ? 0 : Math.max(0, vv.offsetTop);
-      const kb = zoomed ? 0 : Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      el.style.setProperty('--vvt', `${Math.round(top)}px`);
-      el.style.setProperty('--kb', `${Math.round(kb)}px`);
-      if (zoomed) el.style.removeProperty('--vvh');
-      else el.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
-      kbOpen = kb > 120; // a small change is just the browser's address bar, not the keyboard
-      mark();
-      const list = listRef.current;
-      if (list) list.scrollTop = list.scrollHeight;
+    let lastKey = '';
+    const last = {};
+    const setVar = (k, v) => {
+      if (last[k] === v) return; // only touch the DOM when something really changed
+      last[k] = v;
+      if (v === null) el.style.removeProperty(k); else el.style.setProperty(k, v);
     };
-    // The keyboard animates in and out, and the browser reports its final size late. Measure again as it settles.
+    const mark = () => {
+      const v = phoneRef.current && (kbOpen || focused) ? 'true' : 'false';
+      if (el.dataset.typing !== v) el.dataset.typing = v;
+    };
+    const apply = () => {
+      raf = 0;
+      const zoomed = vv.scale > 1.01; // pinch-zoomed: leave the layout alone
+      const kb = zoomed ? 0 : Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      kbOpen = kb > 120; // a small change is just the browser's address bar, not the keyboard
+      const typing = !zoomed && (kbOpen || focused);
+      const top = typing ? Math.max(0, Math.round(vv.offsetTop)) : 0; // never keep a leftover offset once typing is over
+      setVar('--kb', `${kb}px`);
+      setVar('--vvt', `${top}px`);
+      setVar('--vvh', zoomed ? null : `${Math.round(vv.height)}px`);
+      mark();
+      const key = `${kb}|${top}|${typing}`;
+      if (key !== lastKey) { // only jump to the newest message when the layout really changed
+        lastKey = key;
+        const list = listRef.current;
+        if (list) list.scrollTop = list.scrollHeight;
+      }
+    };
+    const fit = () => { if (!raf) raf = requestAnimationFrame(apply); }; // at most one update per frame
+    // The keyboard animates and the browser reports its final size late, so measure again as it settles.
     const settle = (resetScroll) => {
       timers.forEach(clearTimeout);
-      timers = [60, 250, 600].map((ms) => setTimeout(() => {
+      timers = [80, 300, 700].map((ms) => setTimeout(() => {
         if (resetScroll && !focused) window.scrollTo(0, 0); // undo the browser's leftover scroll after the keyboard closes
         fit();
       }, ms));
     };
-    const onFocusIn = (e) => { if (e.target && e.target.tagName === 'INPUT') { focused = true; mark(); settle(false); } };
-    const onFocusOut = (e) => { if (!e.relatedTarget || e.relatedTarget.tagName !== 'INPUT') { focused = false; mark(); settle(true); } };
-    fit();
+    const onFocusIn = (e) => { if (e.target && e.target.tagName === 'INPUT') { focused = true; mark(); fit(); settle(false); } };
+    const onFocusOut = (e) => { if (!e.relatedTarget || e.relatedTarget.tagName !== 'INPUT') { focused = false; mark(); fit(); settle(true); } };
+    apply();
     vv.addEventListener('resize', fit);
     vv.addEventListener('scroll', fit);
     el.addEventListener('focusin', onFocusIn);
     el.addEventListener('focusout', onFocusOut);
     return () => {
+      if (raf) cancelAnimationFrame(raf);
       timers.forEach(clearTimeout);
       vv.removeEventListener('resize', fit);
       vv.removeEventListener('scroll', fit);
