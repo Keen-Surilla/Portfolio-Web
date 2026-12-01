@@ -238,9 +238,9 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
         >
           <Joystick onMove={stickMove} onEnd={stickEnd} />
           <div className="gm-acts">
-            <ActBtn cls="gm-choke" label="choke" aria="Choke ultimate" onPress={tap('wantChoke')} />
+            <ActBtn cls="gm-choke" label="ULT" aria="Choke ultimate" onPress={tap('wantChoke')} />
             <ActBtn cls="gm-jump" label="jump" aria="Jump" onPress={tap('wantJump')} />
-            <ActBtn cls="gm-hit" label="act" aria="Interact with portal or attack" onPress={tap('wantSlam')} />
+            <ActBtn cls="gm-hit" label="hit" aria="Interact with portal or attack" onPress={tap('wantSlam')} />
           </div>
         </div>
       )}
