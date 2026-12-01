@@ -746,7 +746,7 @@ const mawBack = (g, p, k, t) => {
 };
 const mawFront = (g, p, k, t) => {
   const m = Math.max(0, Math.min(1, p.maw || 0));
-  const sp = p.spit || 0; const bl = p.blood || 0;
+  const sp = p.spit || 0;
   const { x, y, f } = mouthSpot(p, k);
   const w = (3.4 + 5.2 * m) * k; const h = (1.3 + 8.2 * m) * k; const cy = y + h * 0.3;
   squashed(g, p, k, () => {
@@ -774,17 +774,6 @@ const mawFront = (g, p, k, t) => {
           const ph = (t * 0.0021 + i * 0.27) % 1;
           g.beginPath(); g.ellipse(x + (i - 1.5) * 2.6 * k, cy + h + (1 + ph * 11) * k, 0.9 * k, 1.7 * k, 0, 0, Math.PI * 2); g.fill();
         }
-      }
-    }
-    // blood pouring out of the mouth in streams
-    if (bl > 0.02) {
-      for (let i = 0; i < 9; i += 1) {
-        const ph = (t * 0.0042 + i * 0.113) % 1;
-        const spread = (i - 4) * 0.2;
-        const px = x + f * Math.cos(spread) * (3 + ph * 20) * k + Math.sin(spread) * 4 * k * ph;
-        const py = cy + Math.sin(spread) * 4 * k * ph - 5 * k * Math.sin(Math.PI * ph) + 28 * k * ph * ph;
-        g.fillStyle = `rgba(185,10,30,${0.95 * bl * (1 - ph * 0.5)})`;
-        g.beginPath(); g.ellipse(px, py, (1.5 + (i % 3) * 0.5) * k, (2 + (i % 2)) * k, 0, 0, Math.PI * 2); g.fill();
       }
     }
     // the spit: bone shards and acid fly out of the open mouth

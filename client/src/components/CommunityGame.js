@@ -318,6 +318,20 @@ const spurt = (w, x, y, z, n, power) => {
   }
 };
 
+// Blood thrown out of the caster's mouth: it flies out in front of them (dx, dy = the way they face), low and short, and falls to the floor
+// where it leaves a stain. (z 0.65 = mouth height in tiles.)
+const mouthBlood = (w, x, y, dx, dy, n, power) => {
+  for (let i = 0; i < n && w.blood.length < 220; i += 1) {
+    const sp = (0.5 + Math.random()) * power * 0.55;
+    w.blood.push({
+      x, y, z: 0.62,
+      vx: dx * sp + (Math.random() - 0.5) * 0.5, vy: dy * sp * 0.6 + (Math.random() - 0.5) * 0.4,
+      vz: 0.2 + Math.random() * 0.7,
+      r: 0.04 + Math.random() * 0.05,
+    });
+  }
+};
+
 // ---- roaming monsters ----
 const MON_SAVE = 'community-game-monsters';
 
@@ -1184,14 +1198,14 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
           }
           while (q.spurts < F.bloodSpurts && tt >= F.chewTo + ((F.bloodTo - F.chewTo) / F.bloodSpurts) * q.spurts) { // phase 2: blood in every direction
             const pa = fightPose(q, q.a, tt);
-            spurt(w, pa.mx, pa.my, 0.9, F.bloodPerSpurt, F.bloodSpeed);
+            mouthBlood(w, pa.mx, pa.my, q.dx, q.dy, F.bloodPerSpurt, F.bloodSpeed);
             w.shakeUntil = t + 200; w.shakeAmp = 4;
             q.spurts += 1;
           }
           if (!ev.spit && tt >= F.spitAt) { // phase 3: the bones are spat out
             ev.spit = true;
             const pa = fightPose(q, q.a, tt);
-            spurt(w, pa.mx + q.dx * 0.4, pa.my + q.dy * 0.4, 0.8, 18, 2.2);
+            mouthBlood(w, pa.mx + q.dx * 0.2, pa.my + q.dy * 0.2, q.dx, q.dy, 16, 2.2);
             w.shakeUntil = t + 300; w.shakeAmp = 7;
             playSlam(w.audio);
           }
