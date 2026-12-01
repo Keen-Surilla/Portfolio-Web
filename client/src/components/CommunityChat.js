@@ -116,9 +116,11 @@ const CommunityChat = ({ open, onClose }) => {
     window.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    document.body.classList.add('community-open'); // hides the floating assistant button (see PortfolioBot.css)
     return () => {
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = prev;
+      document.body.classList.remove('community-open');
     };
   }, [open, onClose]);
 

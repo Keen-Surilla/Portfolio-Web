@@ -180,3 +180,6 @@
 }
 .pbot-limit-btn:hover { background: rgba(127, 127, 127, 0.28); }
 .pbot-limit-btn:focus-visible { outline: 2px solid var(--pbot-accent); outline-offset: 2px; }
+
+/* While the community chat/game is open the assistant button and panel stay hidden (otherwise the button can flash through the blur when the phone keyboard closes) */
+body.community-open .pbot-fab, body.community-open .pbot { visibility: hidden; pointer-events: none; }
