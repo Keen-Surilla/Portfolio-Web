@@ -539,8 +539,8 @@ const grip = (g, a, v, k, t) => {
   g.restore();
 };
 
-// ---------------------------------------------------------------- Feast of Ascension
-// Everything below is drawn from numbers in the person (p.bones, p.acid, p.soul, p.pillar, p.gore, p.sq, p.scale, p.hide),
+// ---------------------------------------------------------------- Glutton’s Absolution
+// Everything below is drawn from numbers in the person (p.bones, p.acid, p.soul, p.pillar, p.gore, p.sq, p.scale, p.hide, p.maw, p.spit, p.blood),
 // which the game works out from the move's clock every frame. Nothing is kept between frames, so nothing can be left behind.
 const BONE = '#efe8d4';
 const boneLine = (g, x0, y0, x1, y1, w, k) => {
@@ -618,6 +618,7 @@ const acidFx = (g, p, k, t) => {
 const gore = (g, p, k, t) => {
   const a = Math.max(0, Math.min(1, p.gore || 0));
   if (a <= 0.01) return;
+  if ((p.maw || 0) > 0.04) return; // while the mouth is open it draws its own blood
   const mx = p.sx + (p.facing || 1) * 1.8 * k; const my = p.sy - 22 * k + (p.bob || 0);
   g.fillStyle = `rgba(150,10,25,${0.92 * a})`;
   g.beginPath(); g.ellipse(mx, my, 3.4 * k, 2.3 * k, 0, 0, Math.PI * 2); g.fill();
@@ -712,6 +713,103 @@ const pillar = (g, p, k, t, top) => {
   }
 };
 
+// ---- The caster's big open mouth. Two layers: the back (dark throat and tongue) is drawn before the victim, the front (lips, teeth,
+// blood, acid and flying bone shards) after, so the victim is seen inside the mouth with the teeth closing around them.
+const mouthSpot = (p, k) => {
+  const f = p.facing || 1;
+  const lx = p.stance ? f * (1 + 3 * (p.jab || 0)) * k : 0; // the head leans into the move
+  return { x: p.sx + lx + f * 1.2 * k, y: p.sy - 17 * k + (p.bob || 0), f };
+};
+const squashed = (g, p, k, fn) => { // same squash and stretch as the body, so the mouth stays glued to the face
+  const sq = p.sq || 0;
+  g.save();
+  if (sq) { const fx = p.sx; const fy = p.sy + 12 * k; g.translate(fx, fy); g.scale(1 + sq, 1 - sq); g.translate(-fx, -fy); }
+  fn();
+  g.restore();
+};
+const mawBack = (g, p, k, t) => {
+  const m = Math.max(0, Math.min(1, p.maw || 0));
+  if (m < 0.04) return;
+  const { x, y } = mouthSpot(p, k);
+  const w = (3.4 + 5.2 * m) * k; const h = (1.3 + 8.2 * m) * k; const cy = y + h * 0.3;
+  squashed(g, p, k, () => {
+    g.fillStyle = '#12000a'; g.beginPath(); g.ellipse(x, cy, w + 1.2 * k, h + 1.2 * k, 0, 0, Math.PI * 2); g.fill();
+    const th = g.createRadialGradient(x, cy - h * 0.2, 0, x, cy, Math.max(w, h));
+    th.addColorStop(0, '#2b0309'); th.addColorStop(0.6, '#7a1020'); th.addColorStop(1, '#3a050f');
+    g.fillStyle = th; g.beginPath(); g.ellipse(x, cy, w, h, 0, 0, Math.PI * 2); g.fill();
+    g.save(); g.beginPath(); g.ellipse(x, cy, w, h, 0, 0, Math.PI * 2); g.clip();
+    const wob = Math.sin(t * 0.02) * 0.6 * k * m; // the tongue lolls at the bottom
+    g.fillStyle = '#d2566b'; g.beginPath(); g.ellipse(x + wob, cy + h * 0.62, w * 0.72, h * 0.42, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(120,20,45,0.8)'; g.lineWidth = 0.9 * k; g.beginPath(); g.moveTo(x + wob, cy + h * 0.28); g.lineTo(x + wob, cy + h * 0.72); g.stroke();
+    g.restore();
+  });
+};
+const mawFront = (g, p, k, t) => {
+  const m = Math.max(0, Math.min(1, p.maw || 0));
+  const sp = p.spit || 0; const bl = p.blood || 0;
+  const { x, y, f } = mouthSpot(p, k);
+  const w = (3.4 + 5.2 * m) * k; const h = (1.3 + 8.2 * m) * k; const cy = y + h * 0.3;
+  squashed(g, p, k, () => {
+    if (m >= 0.04) {
+      // teeth: a row of fangs along the top and the bottom, pointing in
+      const tooth = (ang, len, wd) => {
+        const bx = x + Math.cos(ang) * w; const by = cy + Math.sin(ang) * h;
+        const tx = x + Math.cos(ang) * (w - len); const ty = cy + Math.sin(ang) * (h - len);
+        const nx = -Math.sin(ang) * wd; const ny = Math.cos(ang) * wd;
+        g.beginPath(); g.moveTo(bx + nx, by + ny); g.lineTo(tx, ty); g.lineTo(bx - nx, by - ny); g.closePath();
+        g.fillStyle = '#fbf6e6'; g.fill(); g.strokeStyle = 'rgba(60,20,25,0.8)'; g.lineWidth = 0.6 * k; g.stroke();
+      };
+      const nU = 6; const nL = 5;
+      for (let i = 0; i < nU; i += 1) { const fang = i === 1 || i === nU - 2; tooth(Math.PI + ((i + 0.5) / nU) * Math.PI, (1.3 + 1.8 * m + (fang ? 1.4 : 0)) * k, (fang ? 1.15 : 0.9) * k); }
+      for (let i = 0; i < nL; i += 1) tooth(((i + 0.5) / nL) * Math.PI, (1.1 + 1.5 * m) * k, 0.85 * k);
+      // lips
+      g.strokeStyle = OUT; g.lineWidth = 1.6 * k; g.beginPath(); g.ellipse(x, cy, w + 0.6 * k, h + 0.6 * k, 0, 0, Math.PI * 2); g.stroke();
+      g.strokeStyle = '#b4485a'; g.lineWidth = 0.9 * k; g.beginPath(); g.ellipse(x, cy, w + 0.6 * k, h + 0.6 * k, 0, 0, Math.PI * 2); g.stroke();
+      // blood on the lips and dripping off the chin
+      const gr = Math.max(0, Math.min(1, p.gore || 0));
+      if (gr > 0.01) {
+        g.strokeStyle = `rgba(190,15,35,${0.9 * gr})`; g.lineWidth = 1.6 * k; g.beginPath(); g.ellipse(x, cy, w + 0.9 * k, h + 0.9 * k, 0, 0.1, Math.PI - 0.1); g.stroke();
+        g.fillStyle = `rgba(190,15,35,${0.92 * gr})`;
+        for (let i = 0; i < 4; i += 1) {
+          const ph = (t * 0.0021 + i * 0.27) % 1;
+          g.beginPath(); g.ellipse(x + (i - 1.5) * 2.6 * k, cy + h + (1 + ph * 11) * k, 0.9 * k, 1.7 * k, 0, 0, Math.PI * 2); g.fill();
+        }
+      }
+    }
+    // blood pouring out of the mouth in streams
+    if (bl > 0.02) {
+      for (let i = 0; i < 9; i += 1) {
+        const ph = (t * 0.0042 + i * 0.113) % 1;
+        const spread = (i - 4) * 0.2;
+        const px = x + f * Math.cos(spread) * (3 + ph * 20) * k + Math.sin(spread) * 4 * k * ph;
+        const py = cy + Math.sin(spread) * 4 * k * ph - 5 * k * Math.sin(Math.PI * ph) + 28 * k * ph * ph;
+        g.fillStyle = `rgba(185,10,30,${0.95 * bl * (1 - ph * 0.5)})`;
+        g.beginPath(); g.ellipse(px, py, (1.5 + (i % 3) * 0.5) * k, (2 + (i % 2)) * k, 0, 0, Math.PI * 2); g.fill();
+      }
+    }
+    // the spit: bone shards and acid fly out of the open mouth
+    if (sp > 0 && sp < 1) {
+      const sec = sp * 0.8; const fade = 1 - sp * sp;
+      for (let i = 0; i < 9; i += 1) {
+        const ang = 0.15 + (i % 5) * 0.2; const spd = (62 + ((i * 19) % 42)) * k;
+        const bx = x + f * Math.cos(ang) * spd * sec; const by = cy - Math.sin(ang) * spd * sec + 0.5 * 250 * k * sec * sec;
+        if (i < 5) { // little bones
+          g.save(); g.translate(bx, by); g.rotate(sec * (9 + i * 2) * f);
+          g.strokeStyle = `rgba(239,232,212,${fade})`; g.lineWidth = 1.7 * k; g.lineCap = 'round';
+          g.beginPath(); g.moveTo(-2.8 * k, 0); g.lineTo(2.8 * k, 0); g.stroke();
+          g.fillStyle = `rgba(239,232,212,${fade})`;
+          g.beginPath(); g.arc(-3 * k, -0.7 * k, 1 * k, 0, Math.PI * 2); g.arc(-3 * k, 0.7 * k, 1 * k, 0, Math.PI * 2); g.arc(3 * k, -0.7 * k, 1 * k, 0, Math.PI * 2); g.arc(3 * k, 0.7 * k, 1 * k, 0, Math.PI * 2); g.fill();
+          g.restore();
+        } else { // acid spray
+          g.fillStyle = `rgba(150,255,90,${0.9 * fade})`; g.beginPath(); g.ellipse(bx, by, 1.5 * k, 1.9 * k, 0, 0, Math.PI * 2); g.fill();
+        }
+      }
+      g.fillStyle = `rgba(140,255,90,${0.85 * (1 - sp)})`; // acid drool hanging off the lower lip
+      for (let i = 0; i < 3; i += 1) { g.beginPath(); g.ellipse(x + (i - 1) * 2.8 * k, cy + h + (1 + ((t * 0.003 + i * 0.3) % 1) * 9) * k, 0.9 * k, 1.8 * k, 0, 0, Math.PI * 2); g.fill(); }
+    }
+  });
+};
+
 // Draws one person: normally, or as the pile of bones the acid leaves (they cross-fade when the revival dissolves it)
 const drawBody = (g, p, k, t) => {
   if ((p.hide || 0) >= 1) return; // swallowed: they are inside somebody
@@ -719,8 +817,8 @@ const drawBody = (g, p, k, t) => {
   const sc = p.scale == null ? 1 : p.scale;
   const sq = p.sq || 0;
   g.save();
-  if (sc !== 1 || sq) { // shrinking, or the squash and stretch of chewing and heaving, around the feet
-    const fx = p.sx; const fy = p.sy + 12 * k;
+  if (sc !== 1 || sq) { // shrinking, or the squash and stretch of chewing and heaving, around the feet (around the middle for somebody being swallowed or spat out)
+    const fx = p.sx; const fy = p.cp ? p.sy - 9 * k - ((p.z || 0) * 40 * k) : p.sy + 12 * k;
     g.translate(fx, fy); g.scale(sc * (1 + sq), sc * (1 - sq)); g.translate(-fx, -fy);
   }
   if (bones < 1) { g.globalAlpha = bones > 0 ? 1 - bones : 1; person(g, p, k, t); }
@@ -994,7 +1092,12 @@ export const renderWorld = (g, art, s) => {
   const list = people.map((p) => ({ ...p, sx: sx(p.mx), sy: sy(p.my) }));
   list.forEach((p) => {
     if (p.run && p.moving && p.dir && !p.z) drawables.push({ y: p.sy - 0.5, draw: () => runTrail(g, p, k, t) }); // white speed lines behind a sprinter
-    drawables.push({ y: p.sy, draw: () => drawBody(g, p, k, t) });
+    const eater = p.eaten ? list.find((o) => o.id === p.eaten) : null; // somebody being swallowed is drawn in front of the eater's throat but behind the teeth
+    drawables.push({ y: eater ? eater.sy + 0.5 : p.sy, draw: () => drawBody(g, p, k, t) });
+    if ((p.maw || 0) > 0.04 || p.spit > 0 || p.blood > 0.02) { // the open mouth: back layer, then (after the victim) the front layer
+      drawables.push({ y: p.sy + 0.2, draw: () => mawBack(g, p, k, t) });
+      drawables.push({ y: p.sy + 0.9, draw: () => mawFront(g, p, k, t) });
+    }
     const hot = p.grip || p.choked || p.gore > 0.3; // the two in an ultimate are lit up brightly so you can see them
     const acid = p.acid > 0.3 && !p.pillar; // green light from the acid
     const col = p.pillar ? '255,225,140' : acid ? '130,255,90' : hot ? '255,130,130' : '255,205,140';
@@ -1084,7 +1187,7 @@ export const renderWorld = (g, art, s) => {
     }
   }
 
-  // Feast of Ascension: the rising soul and the golden light, drawn over the darkness so they glow (kept inside the room)
+  // Glutton’s Absolution: the rising soul and the golden light, drawn over the darkness so they glow (kept inside the room)
   list.forEach((p) => {
     if (!(p.soul > 0) && !(p.pillar > 0)) return;
     g.save();

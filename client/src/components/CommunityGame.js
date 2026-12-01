@@ -31,10 +31,10 @@ const NEAR = 1.7;      // how close (tiles) you must be to someone to attack the
 const SLAM_CD = 4000;  // wait between your own attacks
 const CHOKE_CD = 15000; // the ultimate (Q): wait between chokes
 const CHOKE_DUR = 4100; // how long a choke lasts, in ms
-// ---- Ultimate no. 2: FEAST OF ASCENSION. Q picks it or the choke at random. Times are seconds into the move. ----
+// ---- Ultimate no. 2: GLUTTON’S ABSOLUTION (kind 'feast' in the code). Q picks it or the choke at random. Times are seconds into the move. ----
 // Windup (the dash) -> hit check (you must be in reach) -> cutscene lock (both locked) -> phases 1 to 5 -> clean-up and cooldown.
 const FEAST = {
-  chance: 0.5,         // chance that Q picks Feast of Ascension instead of the choke
+  chance: 0.5,         // chance that Q picks Glutton’s Absolution instead of the choke
   dur: 6800,           // total length in ms (after the poster pause)
   suck: [0.3, 0.8],    // phase 1, capture: the victim is pulled into the mouth between these times
   chewTo: 1.5,         // phase 1 ends: chewing and gulping stops
@@ -495,7 +495,19 @@ const fightPose = (s, id, tt) => {
         lean = Math.sin(Math.PI * h);
       }
       const gore = ease((tt - 0.9) / 0.3) * (1 - ease((tt - 4.5) / 0.7)); // the mouth is bloody for a while
-      return { ...base, armsUp: reach * 0.85, sq, gore, stance: lean > 0.05, jab: lean };
+      // The big open mouth (0 = closed, 1 = wide open). You can see the victim dragged in, the jaws snap shut, the chewing,
+      // the blood pouring out, the gagging and the spit.
+      let maw = 0;
+      if (tt >= 0.15 && tt < F.suck[1]) maw = ease((tt - 0.15) / 0.2);                                  // jaws drop open as the victim is pulled in
+      else if (tt >= F.suck[1] && tt < F.suck[1] + 0.12) maw = 1 - 0.85 * ease((tt - F.suck[1]) / 0.12); // SNAP shut
+      else if (tt >= F.suck[1] + 0.12 && tt < F.chewTo) maw = 0.15 + 0.3 * (0.5 - 0.5 * Math.cos(((tt - 0.95) / 0.17) * 2 * Math.PI)); // opens and snaps shut with every bite
+      else if (tt >= F.chewTo && tt < F.bloodTo) maw = 0.3 + 0.45 * ease((tt - F.chewTo) / 0.12) + 0.25 * Math.abs(Math.sin(tt * 18)); // blood pours out
+      else if (tt >= F.bloodTo && tt < F.spitAt) maw = 0.75 + 0.25 * ease((tt - F.bloodTo) / (F.spitAt - F.bloodTo)); // gagging, wider and wider
+      else if (tt >= F.spitAt && tt < F.landAt + 0.15) maw = 1;                                          // the bones come out
+      else if (tt >= F.landAt + 0.15 && tt < F.landAt + 0.55) maw = 1 - ease((tt - F.landAt - 0.15) / 0.4);
+      const spit = tt >= F.spitAt && tt < F.spitAt + 0.8 ? (tt - F.spitAt) / 0.8 : 0;                    // 0 to 1 while bone shards and acid fly out of the mouth
+      const blood = ease((tt - F.chewTo) / 0.15) * (1 - ease((tt - F.bloodTo) / 0.3));                    // blood pouring out of the mouth
+      return { ...base, armsUp: reach * 0.85, sq, gore, maw, spit, blood, stance: lean > 0.05, jab: lean };
     }
     if (s.kind === 'choke') { // both arms stay up, holding the victim by the throat until they are thrown down
       const up = tt < 2.5 ? ease((tt - 0.3) / 0.3) : tt < 2.65 ? 1 - ease((tt - 2.5) / 0.15) : 0;
@@ -540,12 +552,14 @@ const fightPose = (s, id, tt) => {
     if (tt < F.suck[0]) return { ...POSE, mx: s.vx, my: s.vy };
     if (tt < F.suck[1]) { // phase 1: dragged to the mouth and swallowed
       const u = ease((tt - F.suck[0]) / (F.suck[1] - F.suck[0]));
-      return { ...POSE, mx: lerp(s.vx, mx, u), my: lerp(s.vy, my, u), z: 0.6 * u, armsUp: 0.7, rot: q * 0.5 * u, scale: 1 - 0.75 * u };
+      // The victim flies to the open mouth (z 0.25 lifts them to mouth height), shrinks around their middle and is drawn in front of the
+      // caster's throat but behind the teeth (eaten = who is eating them), so you really see them go in.
+      return { ...POSE, mx: lerp(s.vx, s.px, u), my: lerp(s.vy, s.py, u), z: 0.25 * u, armsUp: 0.7, rot: q * 0.5 * u, scale: 1 - 0.78 * u, cp: 1, eaten: s.a };
     }
     if (tt < F.spitAt) return { ...POSE, mx, my, hide: 1 }; // phases 1 and 2: inside the caster, not drawn
     if (tt < F.landAt) { // phase 3: spat out as acid-coated bones
       const u = (tt - F.spitAt) / (F.landAt - F.spitAt);
-      return { ...POSE, mx: lerp(mx, s.fx, ease(u)), my: lerp(my, s.fy, ease(u)), z: 0.6 + 0.5 * Math.sin(Math.PI * u) - 0.6 * u, rot: q * ease(u), bones: 1, acid: ease(u), scale: 0.6 + 0.4 * ease(u) };
+      return { ...POSE, mx: lerp(s.px, s.fx, ease(u)), my: lerp(s.py, s.fy, ease(u)), z: 0.25 * (1 - u) + 0.55 * Math.sin(Math.PI * u), rot: q * ease(u), bones: 1, acid: ease(u), scale: 0.45 + 0.55 * ease(u), cp: 1 }; // out of the mouth and over to the floor
     }
     if (tt < F.reviveFrom) { // phase 4: the bones lie there steaming while the soul rises
       return { ...POSE, mx: s.fx, my: s.fy, rot: q, bones: 1, acid: 1, soul: tt >= F.soulFrom ? Math.max(0.001, (tt - F.soulFrom) / (F.reviveFrom - F.soulFrom)) : 0 };
@@ -1157,7 +1171,7 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
             q.banner = true;
             q.holdUntil = t + FREEZE_MS;
             const nameOf = (id) => (id === w.id ? identity.current.name : (w.others.get(id) || {}).name) || 'guest';
-            w.banner = { at: t, title: 'FEAST!', sub: `${nameOf(q.a)} devours ${nameOf(q.v)}` };
+            w.banner = { at: t, title: 'GLUTTON’S ABSOLUTION!', sub: `${nameOf(q.a)} devours ${nameOf(q.v)}` };
             playChoke(w.audio);
           }
           const ev = q.ev;
