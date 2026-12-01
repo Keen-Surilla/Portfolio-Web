@@ -3,6 +3,7 @@
 // only people, flames, dust and lighting are drawn live.
 
 import { HEROES } from './heroes';
+import { drawBossArena } from './bossArt';
 
 const OUT = '#170f22';
 const WOOD = { light: '#a56a3b', mid: '#7b4a28', dark: '#4f2f1b' };
@@ -1075,12 +1076,17 @@ export const renderWorld = (g, art, s) => {
   const { rx, ry, rw, rh, cam, t, people } = s;
   const { T, cols, rows, wallTop } = art;
   const k = T / 40;
+  const bossRoom = s.mapId === 'boss';
   const sx = (x) => rx + (x - cam.x) * T;
   const sy = (y) => ry + (y - cam.y) * T;
   const inBox = (x, y, w, h) => !(x > rx + rw || x + w < rx || y > ry + rh || y + h < ry);
 
   g.fillStyle = '#120c1c'; g.fillRect(rx, ry, rw, rh);
 
+  const lights = [];
+  if (bossRoom) {
+    drawBossArena(g, { sx, sy, T, cols, rows, wallTop, cam, vcols: s.vcols, vrows: s.vrows, t, lights });
+  } else {
   // floor
   const c0 = Math.max(0, Math.floor(cam.x)); const c1 = Math.min(cols, Math.ceil(cam.x + s.vcols));
   const r0 = Math.max(0, Math.floor(cam.y)); const r1 = Math.min(rows, Math.ceil(cam.y + s.vrows));
@@ -1102,7 +1108,6 @@ export const renderWorld = (g, art, s) => {
   // back wall, with live torch flames
   const wallH = Math.ceil(wallTop * T);
   g.drawImage(art.wall, sx(0), sy(0), cols * T, wallH);
-  const lights = [];
   const torchFlames = [3, 9, 15, 21, 27, 33];
   torchFlames.forEach((tx, i) => {
     const fx = sx(tx); const fy = sy(0) + wallH * 0.55;
@@ -1111,6 +1116,8 @@ export const renderWorld = (g, art, s) => {
       lights.push({ x: fx, y: fy - 4 * k, r: 5.2, a: 0.95, c: '255,150,60', warm: 0.26, i });
     }
   });
+
+  }
 
   // side and bottom walls, with a soft shadow on the floor next to them
   const edge = 0.3 * T;
@@ -1122,7 +1129,7 @@ export const renderWorld = (g, art, s) => {
   ao(sx(0), sy(wallTop), 0.8 * T, (rows - wallTop) * T, sx(0), 0, sx(0) + 0.8 * T, 0);
   ao(sx(cols) - 0.8 * T, sy(wallTop), 0.8 * T, (rows - wallTop) * T, sx(cols), 0, sx(cols) - 0.8 * T, 0);
   ao(sx(0), sy(rows) - 0.8 * T, cols * T, 0.8 * T, 0, sy(rows), 0, sy(rows) - 0.8 * T);
-  g.fillStyle = '#2a2039';
+  g.fillStyle = bossRoom ? '#302126' : '#2a2039';
   g.fillRect(sx(0) - 6, sy(0), edge + 6, rows * T);
   g.fillRect(sx(cols) - edge, sy(0), edge + 6, rows * T);
   g.fillRect(sx(0), sy(rows) - edge, cols * T, edge + 6);
@@ -1186,7 +1193,7 @@ export const renderWorld = (g, art, s) => {
   lg.setTransform(art.dpr, 0, 0, art.dpr, 0, 0);
   lg.globalCompositeOperation = 'source-over';
   lg.clearRect(0, 0, rw, rh);
-  lg.fillStyle = 'rgba(9,5,20,0.6)'; lg.fillRect(0, 0, rw, rh);
+  lg.fillStyle = bossRoom ? 'rgba(25,5,8,0.46)' : 'rgba(9,5,20,0.6)'; lg.fillRect(0, 0, rw, rh);
   lg.globalCompositeOperation = 'destination-out';
   const flick = (L) => 1 + Math.sin(t * 0.013 + L.i * 1.7) * 0.05 + Math.sin(t * 0.031 + L.i) * 0.03;
   lights.forEach((L) => {
