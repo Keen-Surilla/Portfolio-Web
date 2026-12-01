@@ -16,7 +16,8 @@ const JUMP_H = 0.8;    // how high a jump goes, in tiles
 const NEAR = 1.7;      // how close (tiles) you must be to someone to attack them
 const SLAM_CD = 4000;  // wait between your own attacks
 const CHOKE_CD = 15000; // the ultimate (Q): wait between chokes
-const CHOKE_DUR = 9100; // how long a choke lasts, in ms
+const CHOKE_DUR = 4100; // how long a choke lasts, in ms
+const FREEZE_MS = 1750; // the two people in a choke hold still this long while the CHOKE poster is on screen (the rest of the room keeps going)
 const SEND_MS = 200; // position updates per player: 5 per second
 const R = 0.3;       // player radius in tiles
 const BUBBLE_MS = 7000;
@@ -226,6 +227,43 @@ const spurt = (w, x, y, z, n, power) => {
 };
 
 // ---- roaming monsters ----
+const MON_SAVE = 'community-game-monsters';
+
+// Remember the kill count and which monsters are wounded or dead (kept in this browser)
+const saveMons = (w) => {
+  try {
+    const now = performance.now();
+    localStorage.setItem(MON_SAVE, JSON.stringify({
+      at: Date.now(),
+      kills: w.kills,
+      mons: w.mons.map((m) => ({
+        hp: m.hp,
+        respawnIn: m.dieAt === null ? null : Math.max(0, MON_RESPAWN - (now - m.dieAt)),
+      })),
+    }));
+  } catch (e) { /* private mode or storage full: just skip saving */ }
+};
+
+// Put the saved state back onto freshly made monsters
+const loadMons = (w) => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(MON_SAVE) || 'null');
+    if (!saved) return;
+    const gone = Date.now() - (saved.at || 0); // time spent away counts towards respawning
+    w.kills = Number(saved.kills) || 0;
+    (saved.mons || []).forEach((sm, i) => {
+      const m = w.mons[i];
+      if (!m) return;
+      if (sm.respawnIn !== null && sm.respawnIn !== undefined) {
+        const left = sm.respawnIn - gone;
+        if (left > 0) { m.hp = 0; m.dieAt = performance.now() - (MON_RESPAWN - left); }
+      } else if (sm.hp > 0 && sm.hp <= MON_HP) {
+        m.hp = sm.hp;
+      }
+    });
+  } catch (e) { /* ignore a broken save */ }
+};
+
 const freshMonster = (avoid, id) => {
   let x = WCOLS / 2;
   let y = WROWS / 2;
@@ -309,6 +347,7 @@ const hitMonster = (w, m, t) => {
     w.shakeUntil = t + 150; w.shakeAmp = 2.5;
     playPunch(w.audio);
   }
+  saveMons(w);
 };
 
 const JAB_N = 6;                       // a flurry of six jabs
@@ -333,7 +372,7 @@ const beginFight = (w, kind, a, v, ax, ay, vx, vy, now) => {
   if (blocked(fx, fy)) { fx = vx; fy = vy; }
   w.slams.push({
     kind, a, v, start: now, dur: kind === 'slam' ? 2600 : kind === 'choke' ? CHOKE_DUR : 3000,
-    ax, ay, vx, vy, px, py, fx, fy, dx, dy, sgn: dx >= 0 ? 1 : -1, hit: false, hits: 0, spurts: 0, banner: false,
+    ax, ay, vx, vy, px, py, fx, fy, dx, dy, sgn: dx >= 0 ? 1 : -1, hit: false, hits: 0, spurts: 0, banner: false, holdUntil: 0,
   });
 };
 
@@ -541,7 +580,10 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
     if (!active || !wide) return;
     const w = world.current;
     if (!w.me) w.me = spawn();
-    if (!w.mons.length) w.mons = Array.from({ length: MON_N }, (_, i) => freshMonster(w.me, i));
+    if (!w.mons || !w.mons.length) {
+      w.mons = Array.from({ length: MON_N }, (_, i) => freshMonster(w.me, i));
+      loadMons(w);
+    }
   }, [active, wide]);
 
   // Live connection: who is here (presence), where they are and what they say (broadcast). Nothing is saved.
@@ -704,6 +746,7 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
 
     const frame = (t) => {
       const dt = Math.min(0.05, (t - last) / 1000);
+      const adv = t - last; // real ms since the last frame
       last = t;
       const T = d.tile;
       const k = T / 40; // everything drawn scales with the tile size
@@ -716,7 +759,7 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
       if (me && myName) {
         let dx = (w.keys.has('right') ? 1 : 0) - (w.keys.has('left') ? 1 : 0);
         let dy = (w.keys.has('down') ? 1 : 0) - (w.keys.has('up') ? 1 : 0);
-        const locked = w.slams.some((q) => q.a === w.id || q.v === w.id); // can't walk during a slam
+        const locked = w.slams.some((q) => q.a === w.id || q.v === w.id); // can't walk during a slam or the pause
         if (locked) { dx = 0; dy = 0; }
         if (dx && dy) { dx *= 0.7071; dy *= 0.7071; }
         if (dx || dy) w.dir = { x: dx, y: dy };
@@ -828,6 +871,7 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
       w.slams = w.slams.filter((q) => {
         const here = (id) => id === w.id || w.others.has(id);
         if (!here(q.a) || !here(q.v)) return false;
+        if (q.kind === 'choke' && t < q.holdUntil) q.start += adv; // the two fighters stay frozen on the first pose
         const tt = (t - q.start) / 1000;
         if (q.kind === 'slam') {
           if (!q.hit && tt >= 1.1) {
@@ -837,8 +881,9 @@ const CommunityGame = ({ active, name, avatar, onClose }) => {
             playSlam(w.audio);
           }
         } else if (q.kind === 'choke') {
-          if (!q.banner && tt >= 0.3) { // the banner zooms in as the grab starts
+          if (!q.banner && tt >= 0) { // the choke begins: freeze the room and slam the poster in
             q.banner = true;
+            q.holdUntil = t + FREEZE_MS;
             const nameOf = (id) => (id === w.id ? identity.current.name : (w.others.get(id) || {}).name) || 'guest';
             w.banner = { at: t, sub: `${nameOf(q.a)} chokes ${nameOf(q.v)}` };
             playChoke(w.audio);
