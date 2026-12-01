@@ -144,9 +144,9 @@ const CommunityChat = ({ open, onClose }) => {
     };
   }, [open]);
 
-  // Each time it opens on a phone: start on the game if you already have a name, otherwise on the chat to pick one.
+  // Each time it opens on a phone: always start on the chat.
   useEffect(() => {
-    if (open) { setTab(name ? 'game' : 'chat'); setUnread(0); }
+    if (open) { setTab('chat'); setUnread(0); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
