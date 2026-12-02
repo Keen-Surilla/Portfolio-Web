@@ -988,28 +988,55 @@ const runTrail = (g, p, k, t) => {
 
 // The attacker's two arms reaching up to the victim's throat, with fists around the neck.
 // Match the same rotation pivot and elevation used by person().
+// Convert an anatomical point to the same screen coordinates used by person().
+const carryBodyPoint = (p, k, t, localX, localY) => {
+  const z = p.z || 0;
+  const rot = p.rot || 0;
+  const lift = z * 40 * k - 6 * k * Math.abs(Math.sin(rot));
+  const ph = t * 0.0105 * (p.run ? 1.6 : 1) + p.seed;
+  const bob = p.moving && !z
+    ? -Math.abs(Math.sin(ph)) * 3 * k * (p.run ? 1.3 : 1)
+    : Math.sin(t * 0.003 + p.seed) * 0.8 * k;
+  const lean = p.stance ? p.facing * (1 + 3 * (p.jab || 0)) * k : 0;
+  const tilt = p.run && p.moving && p.dir && !z && !rot
+    ? Math.max(-0.2, Math.min(0.2, p.dir.x * 0.18)) : 0;
+  // Rotation about the upper torso, followed by the running tilt.
+  const lx = localX * k;
+  const ly = (localY + 10) * k + bob;
+  const rx = Math.cos(rot) * lx - Math.sin(rot) * ly;
+  const ry = Math.sin(rot) * lx + Math.cos(rot) * ly - 20 * k;
+  return {
+    x: p.sx + lean + Math.cos(tilt) * rx - Math.sin(tilt) * ry,
+    y: p.sy + 10 * k - lift + Math.sin(tilt) * rx + Math.cos(tilt) * ry,
+  };
+};
+
 const carryGrip = (g, a, v, k, t) => {
   const pal = HEROES[(a.avatar | 0) % HEROES.length];
-  const rot = v.rot || 0;
-  const lift = (v.z || 0) * 40 * k - 6 * k * Math.abs(Math.sin(rot));
-  const bob = (v.bob || 0) + lift;
+  const d = a.carryDirection || { x: 0, y: 0 };
   g.save();
   g.lineCap = 'round';
   g.lineJoin = 'round';
   [-1, 1].forEach((side) => {
-    const ax = a.sx + side * 6.5 * k;
-    const ay = a.sy - 6 * k + (a.bob || 0);
-    // Two separate points along the torso, transformed around its actual pivot.
-    const lx = side * 3 * k;
-    const ly = (side === -1 ? 4 : 11) * k + bob;
-    const hx = v.sx + Math.cos(rot) * lx - Math.sin(rot) * ly;
-    const hy = v.sy - 10 * k - lift + Math.sin(rot) * lx + Math.cos(rot) * ly;
-    const ex = (ax + hx) / 2 + side * 5 * k;
-    const ey = (ay + hy) / 2 + (4 + (a.windup || 0)*5) * k;
-    g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(ex, ey, hx, hy);
-    g.strokeStyle = OUT; g.lineWidth = 5.4 * k; g.stroke();
-    g.strokeStyle = pal.tunic; g.lineWidth = 3.2 * k; g.stroke();
-    g.fillStyle = SKIN; g.beginPath(); g.arc(hx, hy, 3 * k, 0, Math.PI * 2); g.fill(); outline(g, 1.2);
+    const shoulder = carryBodyPoint(a, k, t, side * 6.5, -6);
+    // The two hands grip the tunic, not the head or the floor.
+    const hand = carryBodyPoint(v, k, t, side * 2.5, side === -1 ? -6 : 1);
+    const ex = (shoulder.x + hand.x) / 2 + (side * 4 + d.x * 3) * k;
+    const ey = (shoulder.y + hand.y) / 2 + (4 + d.y * 3 + (a.windup || 0) * 4) * k;
+    g.beginPath();
+    g.moveTo(shoulder.x, shoulder.y);
+    g.quadraticCurveTo(ex, ey, hand.x, hand.y);
+    g.strokeStyle = OUT;
+    g.lineWidth = 5.4 * k;
+    g.stroke();
+    g.strokeStyle = pal.tunic;
+    g.lineWidth = 3.2 * k;
+    g.stroke();
+    g.fillStyle = SKIN;
+    g.beginPath();
+    g.arc(hand.x, hand.y, 2.9 * k, 0, Math.PI * 2);
+    g.fill();
+    outline(g, 1.2);
   });
   g.restore();
 };
@@ -2157,6 +2184,47 @@ export const renderWorld = (g, art, s) => {
     });
   });
   const list = people.map((p) => ({ ...p, sx: sx(p.mx), sy: sy(p.my) }));
+  // Presentation only: follow the carrier's displayed position, not a second
+  // interpolated network position. Ease changes of direction on every client.
+  const carryVisuals = art.carryVisuals || (art.carryVisuals = new Map());
+  const carryingNow = new Set();
+  list.forEach((a) => {
+    if (!a.carryTarget) return;
+    const v = list.find((p) => p.id === a.carryTarget && p.carried);
+    if (!v) return;
+    carryingNow.add(v.id);
+    const d = a.dir || { x: 0, y: 0 };
+    const len = Math.hypot(d.x, d.y);
+    const old = carryVisuals.get(v.id);
+    const visual = old && old.carrier === a.id ? old : { carrier: a.id, x: 0, y: 0, at: t };
+    const blend = 1 - Math.exp(-Math.max(0, Math.min(50, t - visual.at)) / 90);
+    if (len > 0.001) {
+      visual.x += (d.x / len - visual.x) * blend;
+      visual.y += (d.y / len - visual.y) * blend;
+    }
+    visual.at = t;
+    carryVisuals.set(v.id, visual);
+    a.carryDirection = visual;
+    const liftProgress = Math.max(0, Math.min(1, (v.z || 0) / 0.95));
+    // Offset the whole carried sprite toward the walk direction, then use
+    // its actual torso transform for both hands. No physics changes.
+    v.sx += (a.sx - v.sx) * liftProgress + visual.x * 9 * k * liftProgress;
+    v.sy += (a.sy - v.sy) * liftProgress + visual.y * 7 * k * liftProgress;
+    visual.ox = visual.x * 9 * k * liftProgress;
+    visual.oy = visual.y * 7 * k * liftProgress;
+    visual.releasedAt = null;
+  });
+  // Fade the small visual carry offset at release instead of snapping back.
+  carryVisuals.forEach((visual, id) => {
+    if (carryingNow.has(id)) return;
+    const p = list.find((o) => o.id === id);
+    if (!p || !(p.z > 0) || p.carried) { carryVisuals.delete(id); return; }
+    if (visual.releasedAt == null) visual.releasedAt = t;
+    const fade = Math.max(0, 1 - (t - visual.releasedAt) / 100);
+    if (!fade) { carryVisuals.delete(id); return; }
+    p.sx += visual.ox * fade;
+    p.sy += visual.oy * fade;
+  });
   list.forEach((p) => {
     if (p.run && p.moving && p.dir && !p.z)
       drawables.push({ y: p.sy - 0.5, draw: () => runTrail(g, p, k, t) }); // white speed lines behind a sprinter
@@ -2190,7 +2258,7 @@ export const renderWorld = (g, art, s) => {
   list.forEach((p) => {
     if (!p.grip && !p.carryTarget) return;
     const v = list.find((o) => o.id === (p.grip || p.carryTarget));
-    if (v) drawables.push({ y: Math.max(p.sy, v.sy) + 0.5, draw: () => p.carryTarget ? carryGrip(g, p, v, k, t) : grip(g, p, v, k, t) });
+    if (v) drawables.push({ y: Math.max(p.sy, v.sy) + (p.carryTarget ? 1.2 : 0.5), draw: () => p.carryTarget ? carryGrip(g, p, v, k, t) : grip(g, p, v, k, t) });
   });
   (s.monsters || []).forEach((m) => {
     const mm = { ...m, sx: sx(m.mx), sy: sy(m.my) };
