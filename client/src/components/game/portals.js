@@ -1,9 +1,11 @@
+import { clearGrapple, grappleBusy } from './grapple';
 import { MAPS, portalNear } from './maps';
 import { WCOLS, WROWS } from './constants';
 import { resetPlayerHealth } from './playerHealth';
 
 export function changeRoom(w, to, setMapId) {
   if (!MAPS[to] || w.mapId === to) return;
+  clearGrapple(w);
   w.mapId = to;
   resetPlayerHealth(w);
   w.boss = null; w.bossReady = false; w.bossSent = -Infinity;
@@ -20,8 +22,9 @@ export function changeRoom(w, to, setMapId) {
 }
 
 export function enterPortal(w, portal, setMapId) {
+  if (grappleBusy(w,w.id)) return;
   if (w.subscribed && w.channel && w.mapId === 'hall') {
-    const ids = [...w.others].filter(([, p]) =>
+    const ids = [...w.others].filter(([id, p]) => !grappleBusy(w,id) &&
       portalNear(MAPS.hall, { x: p.tx * WCOLS, y: p.ty * WROWS })?.id === portal.id
     ).map(([id]) => id);
     if (ids.length) {

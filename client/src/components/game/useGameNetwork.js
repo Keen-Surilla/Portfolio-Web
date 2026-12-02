@@ -1,3 +1,4 @@
+import { receiveGrapple, grappleBusy, grappleAir, clearGrapple } from './grapple';
 import {
   bossHost,
   receiveBoss,
@@ -50,6 +51,7 @@ const sendPosition = () => {
       x: +(w.me.x / WCOLS).toFixed(4),
       y: +(w.me.y / WROWS).toFixed(4),
       r: w.meMoving && w.keys.has('run') ? 1 : 0,
+      air: grappleAir(w),
     },
   });
 };
@@ -93,7 +95,10 @@ channel.on(
       p.tx = clamp(num(payload.x, p.tx), 0, 1);
       p.ty = clamp(num(payload.y, p.ty), 0, 1);
       p.run = payload.r === 1;
+      p.grappleAir = payload.air && Number.isFinite(payload.air.z) ? { z: clamp(payload.air.z, 0, 3), age: clamp(num(payload.air.age, 0), 0, 5), rest: clamp(num(payload.air.rest, 0), 0, 1) } : null;
     });
+
+    channel.on('broadcast', { event: 'grapple' }, ({ payload }) => { if (current()) receiveGrapple(w, payload, performance.now()); });
 
     channel.on('broadcast', { event: 'jump' }, ({ payload }) => {
       if (!current()) return;
@@ -107,7 +112,7 @@ channel.on(
       if (!payload || mapId !== 'hall') return;
       const a = payload.id;
       const v = payload.v;
-      if (a === v || !w.others.has(a) || (v !== w.id && !w.others.has(v))) return;
+      if (grappleBusy(w,a) || grappleBusy(w,v) || a === v || !w.others.has(a) || (v !== w.id && !w.others.has(v))) return;
       if (w.slams.some((q) => q.a === a || q.v === a || q.a === v || q.v === v)) return; // somebody is already busy
       const now = performance.now();
       const kind = payload.k === 'jab' ? 'jab' : payload.k === 'choke' ? 'choke' : payload.k === 'feast' ? 'feast' : 'slam';
@@ -137,7 +142,7 @@ channel.on(
       if (!current() || mapId !== 'hall' || !payload || !Array.isArray(payload.ids) || !payload.ids.includes(w.id)) return;
       const sender = w.others.get(payload.id);
       const portal = portalNear(MAPS.hall, w.me);
-      if (!sender || !portal || portal.id !== payload.portal || w.slams.some(q => q.a === w.id || q.v === w.id)) return;
+      if (grappleBusy(w,w.id) || !sender || !portal || portal.id !== payload.portal || w.slams.some(q => q.a === w.id || q.v === w.id)) return;
       if (Math.hypot(sender.tx * WCOLS - portal.x, sender.ty * WROWS - portal.y) > portal.radius + 0.75) return;
       changeRoom(w, portal.to, setMapId);
     });
@@ -213,6 +218,8 @@ channel.subscribe((status) => {
 
     return () => {
       clearInterval(positionTimer);
+      clearTimeout(readyTimer);
+      clearGrapple(w);
       w.bossReady = false;
       w.subscribed = false;
       w.channel = null;
