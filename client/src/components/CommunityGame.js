@@ -54,6 +54,8 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
       wantJump: false,
       wantSlam: false,
       wantChoke: false,
+      wantGrab: false,
+      wantThrow: false,
       dir: { x: 1, y: 0 }, // the way I last moved (speed lines and the lean follow it)
       runAmt: 0,           // 0 to 1: how strongly the sprint effects show
       mons: [],            // the roaming monsters
@@ -156,6 +158,11 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
       if (down && !e.repeat && identity.current.name) world.current.wantJump = true;
       return;
     }
+    if (key === 'g' || key === 't') {
+      e.preventDefault();
+      if (down && !e.repeat && identity.current.name && w.mapId === 'hall') w[key === 'g' ? 'wantGrab' : 'wantThrow'] = true;
+      return;
+    }
     if (key === 'q') { // the ultimate: choke
       e.preventDefault();
       if (down && !e.repeat && identity.current.name) world.current.wantChoke = true;
@@ -215,7 +222,7 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
         className={`game-canvas${live ? '' : ' is-blurred'}`}
         style={{ ...shut, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', WebkitTapHighlightColor: 'transparent' }}
         tabIndex={0}
-        aria-label="Roaming room: use WASD, the arrow keys or the on-screen joystick, Shift to run, Space to jump, E to attack someone nearby or hit a monster, Q for the choke ultimate"
+        aria-label="Roaming room: use WASD, the arrow keys or the on-screen joystick, Shift to run, Space to jump, E to attack someone nearby or hit a monster, Q for ultimate, G to grab, T to throw"
         onMouseDown={handleDown}
         onMouseMove={handleMove}
         onContextMenu={(e) => { if (coarse) e.preventDefault(); }}
@@ -227,7 +234,7 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
       {!hidden && !compact && (
         <div className="game-head gm-ui" style={{ top: layout.top - 34, right: layout.right }}>
           <span>{online} online</span>
-          {!coarse && <span>wasd move · shift run · space jump · e interact / attack · q choke</span>}
+          {!coarse && <span>wasd move · shift run · space jump · e interact / attack · q ult · g grab · t throw</span>}
         </div>
       )}
       {coarse && !hidden && (
@@ -239,9 +246,13 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
           <Joystick onMove={stickMove} onEnd={stickEnd} />
           <div className="gm-acts">
             <ActBtn cls="gm-choke" label="ULT" aria="Choke ultimate" onPress={tap('wantChoke')} />
-            <ActBtn cls="gm-jump" label="jump" aria="Jump" onPress={tap('wantJump')} />
-            <ActBtn cls="gm-hit" label="hit" aria="Interact with portal or attack" onPress={tap('wantSlam')} />
+            <ActBtn cls="gm-jump" label="JUMP" aria="Jump" onPress={tap('wantJump')} />
+            <ActBtn cls="gm-hit" label="HIT" aria="Interact with portal or attack" onPress={tap('wantSlam')} />
           </div>
+          {mapId === 'hall' && <div className="gm-grapple-actions" style={{ display: 'flex', gap: 6, flexDirection: 'column', pointerEvents: 'auto' }}>
+            <ActBtn cls="gm-grab" label="GRAB" aria="Grab nearby player" onPress={tap('wantGrab')} />
+            <ActBtn cls="gm-throw" label="THROW" aria="Throw carried player" onPress={tap('wantThrow')} />
+          </div>}
         </div>
       )}
       {showHint && !hidden && (

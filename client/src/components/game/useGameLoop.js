@@ -304,7 +304,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
         let best = NEAR;
 
         // PvP is restricted to the Great Hall
-        if (hall && !portal && !locked && (slamReady || chokeReady)) {
+        if (hall && !portal && !locked && !grab.carrying && (slamReady || chokeReady)) {
           w.others.forEach((p, id) => {
             if (grappleBusy(w, id) || w.slams.some((q) => q.a === id || q.v === id)) return;
 
@@ -322,7 +322,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
         // Find nearby monsters
         let bestM = NEAR;
 
-        if (hall && !portal && !locked) {
+        if (hall && !portal && !locked && !grab.carrying) {
           w.mons.forEach((m) => {
             if (m.dieAt !== null) return;
 
@@ -1101,7 +1101,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
         const p = people.find((o) => o.id === w.target);
 
         if (p && p.x > rx && p.x < rx + rw && p.y > ry && p.y < ry + rh) {
-          const label = t - w.lastChoke > CHOKE_CD ? '[E] ATTACK · [Q] CHOKE' : '[E] ATTACK';
+          const label = t - w.lastChoke > CHOKE_CD ? '[E] ATTACK · [Q] ULT' : '[E] ATTACK';
 
           ctx.font = `${Math.round(10 * Math.max(0.9, k))}px ` + '"Geist Mono", ui-monospace, monospace';
 
@@ -1248,7 +1248,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
         ctx.fillStyle = '#ffd76a';
 
         ctx.fillText(
-          portalNear(map, w.me) ? `${coarse ? 'ACT' : '[E]'} ${gate.label}` : gate.label,
+          portalNear(map, w.me) ? `${coarse ? 'HIT' : '[E]'} ${gate.label}` : gate.label,
 
           gx,
 
