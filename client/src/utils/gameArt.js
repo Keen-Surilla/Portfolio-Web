@@ -1,5 +1,5 @@
-import { drawBossArena } from './bossArt';
 import { HEROES } from './heroes';
+import { drawBossArena } from './bossArt';
 
 const OUT = '#170f22';
 const WOOD = { light: '#a56a3b', mid: '#7b4a28', dark: '#4f2f1b' };
@@ -65,7 +65,16 @@ const outline = (g, w = 2) => {
 const floorTile = (T, dpr, seed) => {
   const [c, g] = mk(T, T, dpr);
   const r = rng(seed * 977 + 13);
-  const tones = ['#4b4066', '#473c61', '#4f446b', '#42385c', '#4a3f62', '#453b5f', '#4d4267', '#443a5d'];
+  const tones = [
+    '#4b4066',
+    '#473c61',
+    '#4f446b',
+    '#42385c',
+    '#4a3f62',
+    '#453b5f',
+    '#4d4267',
+    '#443a5d',
+  ];
   g.fillStyle = tones[seed % tones.length];
   g.fillRect(0, 0, T, T);
   for (let i = 0; i < 10; i += 1) {
@@ -190,7 +199,8 @@ const wallStrip = (T, dpr, cols, wallTop) => {
   g.fillStyle = '#2a2030';
   g.fillRect(gx + 3 * k, H * 0.55, gw - 6 * k, 2.5 * k);
   g.fillStyle = '#d4a73a';
-  for (let i = 0; i < 5; i += 1) g.fillRect(gx + gw * (0.18 + i * 0.16), H * 0.55 + 0.5 * k, 2 * k, 1.5 * k);
+  for (let i = 0; i < 5; i += 1)
+    g.fillRect(gx + gw * (0.18 + i * 0.16), H * 0.55 + 0.5 * k, 2 * k, 1.5 * k);
   g.fillStyle = 'rgba(0,0,0,0.45)';
   g.fillRect(0, H - 3, W, 3);
   return c;
@@ -236,7 +246,9 @@ const makeDecals = (furniture, cols, rows, wallTop, rug) => {
     const type = types[Math.floor(r() * types.length)];
     const s = 0.7 + r() * 0.6;
     const a = r() * Math.PI * 2;
-    const nearFurniture = furniture.some((f) => x > f.x - 0.8 && x < f.x + f.w + 0.8 && y > f.y - 1.2 && y < f.y + f.h + 0.8);
+    const nearFurniture = furniture.some(
+      (f) => x > f.x - 0.8 && x < f.x + f.w + 0.8 && y > f.y - 1.2 && y < f.y + f.h + 0.8
+    );
     const onRug = x > rug.x - 0.5 && x < rug.x + rug.w + 0.5 && y < rug.y + rug.h;
     if (!nearFurniture && !onRug) out.push({ x, y, type, s, a });
   }
@@ -711,10 +723,13 @@ const person = (g, p, k, t) => {
   const ph = t * 0.0105 * (p.run ? 1.6 : 1) + p.seed;
   const walking = p.moving && !z;
   const sw = p.carried ? Math.sin(t * 0.025 + p.seed) * 1.5 : walking ? Math.sin(ph) : 0;
-  const bob = walking ? -Math.abs(Math.sin(ph)) * 3 * k * (p.run ? 1.3 : 1) : Math.sin(t * 0.003 + p.seed) * 0.8 * k;
+  const bob = walking
+    ? -Math.abs(Math.sin(ph)) * 3 * k * (p.run ? 1.3 : 1)
+    : Math.sin(t * 0.003 + p.seed) * 0.8 * k;
   const up = Math.max(p.armsUp || 0, z > 0 && !rot ? 0.6 : 0);
   const lean = p.stance ? p.facing * (1 + 3 * (p.jab || 0)) * k : 0; // leans into the punch
-  const tilt = p.run && p.moving && p.dir && !z && !rot ? Math.max(-0.2, Math.min(0.2, p.dir.x * 0.18)) : 0; // a sprinter leans forward
+  const tilt =
+    p.run && p.moving && p.dir && !z && !rot ? Math.max(-0.2, Math.min(0.2, p.dir.x * 0.18)) : 0; // a sprinter leans forward
   const x = p.sx;
   const y = p.sy;
   p.bob = bob - lift;
@@ -723,7 +738,15 @@ const person = (g, p, k, t) => {
   const shrink = 1 / (1 + z * 0.9);
   g.fillStyle = `rgba(0,0,0,${0.4 * shrink})`;
   g.beginPath();
-  g.ellipse(x, y + 12 * k, (10 + flat * 8 + (bob / k) * 0.3) * k * shrink, (3.6 + flat * 2) * k * shrink, 0, 0, Math.PI * 2);
+  g.ellipse(
+    x,
+    y + 12 * k,
+    (10 + flat * 8 + (bob / k) * 0.3) * k * shrink,
+    (3.6 + flat * 2) * k * shrink,
+    0,
+    0,
+    Math.PI * 2
+  );
   g.fill();
 
   g.save();
@@ -804,8 +827,14 @@ const person = (g, p, k, t) => {
     let hy = y + 1 * k + bob - side * sw * 3 * k;
     hx += (x + side * 5.5 * k - hx) * up;
     hy += (y - 30 * k + bob - hy) * up;
+    if (p.throwFollow) {
+      const f = p.throwFollow;
+      const d = p.throwDir || {x:1,y:0};
+      hx += (x + (d.x*22 + side*4)*k - hx) * f;
+      hy += (y + (-24 + d.y*15)*k + bob - hy) * f;
+    }
     let fist = 1.9;
-    if (p.stance) {
+    if (p.stance && !p.throwFollow) {
       fist = 2.7;
       if (side === p.jabSide && p.jab > 0) {
         hx = ax + p.facing * (4 * k + 17 * k * p.jab);
@@ -876,7 +905,15 @@ const person = (g, p, k, t) => {
     [-1, 1].forEach((sd, i) => {
       const u = (t * 0.004 + i * 0.5) % 1;
       g.beginPath();
-      g.ellipse(x + sd * (14 + u * 8) * k, hy - (10 - u * 12) * k, 1.6 * k, 2.4 * k, 0, 0, Math.PI * 2);
+      g.ellipse(
+        x + sd * (14 + u * 8) * k,
+        hy - (10 - u * 12) * k,
+        1.6 * k,
+        2.4 * k,
+        0,
+        0,
+        Math.PI * 2
+      );
       g.fill();
     });
   }
@@ -937,57 +974,43 @@ const runTrail = (g, p, k, t) => {
     const u = (t * 0.0035 + i / 5 + p.seed) % 1;
     g.fillStyle = `rgba(255,255,255,${(1 - u) * 0.6})`;
     g.beginPath();
-    g.arc(x - ux * (6 + u * 30) * k, y + 9 * k - uy * u * 14 * k - u * 5 * k, (1.8 + u * 4.5) * k, 0, Math.PI * 2);
+    g.arc(
+      x - ux * (6 + u * 30) * k,
+      y + 9 * k - uy * u * 14 * k - u * 5 * k,
+      (1.8 + u * 4.5) * k,
+      0,
+      Math.PI * 2
+    );
     g.fill();
   }
   g.restore();
 };
 
+// The attacker's two arms reaching up to the victim's throat, with fists around the neck.
+// Match the same rotation pivot and elevation used by person().
 const carryGrip = (g, a, v, k, t) => {
   const pal = HEROES[(a.avatar | 0) % HEROES.length];
-
   const rot = v.rot || 0;
   const lift = (v.z || 0) * 40 * k - 6 * k * Math.abs(Math.sin(rot));
-
   const bob = (v.bob || 0) + lift;
-
   g.save();
   g.lineCap = 'round';
   g.lineJoin = 'round';
-
   [-1, 1].forEach((side) => {
     const ax = a.sx + side * 6.5 * k;
     const ay = a.sy - 6 * k + (a.bob || 0);
-
-    const lx = 0;
-    const ly = (side === -1 ? 3 : 12) * k + bob;
-
+    // Two separate points along the torso, transformed around its actual pivot.
+    const lx = side * 3 * k;
+    const ly = (side === -1 ? 4 : 11) * k + bob;
     const hx = v.sx + Math.cos(rot) * lx - Math.sin(rot) * ly;
-
     const hy = v.sy - 10 * k - lift + Math.sin(rot) * lx + Math.cos(rot) * ly;
-
-    const ex = (ax + hx) / 2 + side * 4 * k;
-    const ey = (ay + hy) / 2 + 3 * k;
-
-    g.beginPath();
-    g.moveTo(ax, ay);
-    g.quadraticCurveTo(ex, ey, hx, hy);
-
-    g.strokeStyle = OUT;
-    g.lineWidth = 5.4 * k;
-    g.stroke();
-
-    g.strokeStyle = pal.tunic;
-    g.lineWidth = 3.2 * k;
-    g.stroke();
-
-    g.fillStyle = SKIN;
-    g.beginPath();
-    g.arc(hx, hy, 3 * k, 0, Math.PI * 2);
-    g.fill();
-    outline(g, 1.2);
+    const ex = (ax + hx) / 2 + side * 5 * k;
+    const ey = (ay + hy) / 2 + (4 + (a.windup || 0)*5) * k;
+    g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(ex, ey, hx, hy);
+    g.strokeStyle = OUT; g.lineWidth = 5.4 * k; g.stroke();
+    g.strokeStyle = pal.tunic; g.lineWidth = 3.2 * k; g.stroke();
+    g.fillStyle = SKIN; g.beginPath(); g.arc(hx, hy, 3 * k, 0, Math.PI * 2); g.fill(); outline(g, 1.2);
   });
-
   g.restore();
 };
 
@@ -1157,7 +1180,15 @@ const acidFx = (g, p, k, t) => {
     const ph = (t * 0.0013 + i * 0.27) % 1;
     g.fillStyle = `rgba(140,255,90,${(1 - ph) * 0.9 * a})`;
     g.beginPath();
-    g.ellipse(cx + (i - 1.5) * 4.6 * k, cy + 3 * k + ph * 11 * k, 0.9 * k, 1.6 * k, 0, 0, Math.PI * 2);
+    g.ellipse(
+      cx + (i - 1.5) * 4.6 * k,
+      cy + 3 * k + ph * 11 * k,
+      0.9 * k,
+      1.6 * k,
+      0,
+      0,
+      Math.PI * 2
+    );
     g.fill();
   }
 };
@@ -1226,7 +1257,12 @@ const ghost = (g, p, k, t) => {
   g.lineTo(cx + 6.5 * k, cy - 7 * k);
   g.lineTo(cx + 7.5 * k, cy + 9 * k + Math.sin(t * 0.008) * 1.5 * k);
   g.quadraticCurveTo(cx + 4 * k, cy + 5 * k, cx + 1 * k, cy + 10 * k);
-  g.quadraticCurveTo(cx - 3 * k, cy + 5 * k, cx - 7.5 * k, cy + 9 * k + Math.cos(t * 0.008) * 1.5 * k);
+  g.quadraticCurveTo(
+    cx - 3 * k,
+    cy + 5 * k,
+    cx - 7.5 * k,
+    cy + 9 * k + Math.cos(t * 0.008) * 1.5 * k
+  );
   g.closePath();
   g.fill();
   g.strokeStyle = `rgba(232,248,255,${0.6 * alpha})`;
@@ -1286,7 +1322,15 @@ const pillar = (g, p, k, t, top) => {
     g.strokeStyle = `rgba(255,232,150,${(1 - u) * 0.85 * a})`;
     g.lineWidth = 2.2 * k;
     g.beginPath();
-    g.ellipse(x, feet - 4 * k - u * 5 * T, (0.95 - 0.35 * u) * T, (0.3 - 0.1 * u) * T, 0, 0, Math.PI * 2);
+    g.ellipse(
+      x,
+      feet - 4 * k - u * 5 * T,
+      (0.95 - 0.35 * u) * T,
+      (0.3 - 0.1 * u) * T,
+      0,
+      0,
+      Math.PI * 2
+    );
     g.stroke();
   }
   for (let i = 0; i < 18; i += 1) {
@@ -1375,7 +1419,15 @@ const bellyFx = (g, p, k, t) => {
     g.stroke();
     for (let i = 0; i < 3; i += 1) {
       g.beginPath();
-      g.ellipse(cx, cy - ry * 0.3 + i * ry * 0.3, rx * (0.66 - i * 0.1), ry * 0.14, 0, 0.15, Math.PI - 0.15);
+      g.ellipse(
+        cx,
+        cy - ry * 0.3 + i * ry * 0.3,
+        rx * (0.66 - i * 0.1),
+        ry * 0.14,
+        0,
+        0.15,
+        Math.PI - 0.15
+      );
       g.stroke();
     }
     g.fillStyle = `rgba(239,232,212,${dg})`;
@@ -1387,7 +1439,13 @@ const bellyFx = (g, p, k, t) => {
       const ph = (t * 0.0016 + i * 0.27) % 1;
       g.fillStyle = `rgba(200,255,170,${(1 - ph) * 0.8 * dg})`;
       g.beginPath();
-      g.arc(cx + (i - 1.5) * rx * 0.35, cy + ry * 0.6 - ph * ry * 1.1, (0.7 + (i % 2) * 0.4) * k, 0, Math.PI * 2);
+      g.arc(
+        cx + (i - 1.5) * rx * 0.35,
+        cy + ry * 0.6 - ph * ry * 1.1,
+        (0.7 + (i % 2) * 0.4) * k,
+        0,
+        Math.PI * 2
+      );
       g.fill();
     }
   }
@@ -1488,9 +1546,14 @@ const mawFront = (g, p, k, t) => {
       const nL = 5;
       for (let i = 0; i < nU; i += 1) {
         const fang = i === 1 || i === nU - 2;
-        tooth(Math.PI + ((i + 0.5) / nU) * Math.PI, (1.3 + 1.8 * m + (fang ? 1.4 : 0)) * k, (fang ? 1.15 : 0.9) * k);
+        tooth(
+          Math.PI + ((i + 0.5) / nU) * Math.PI,
+          (1.3 + 1.8 * m + (fang ? 1.4 : 0)) * k,
+          (fang ? 1.15 : 0.9) * k
+        );
       }
-      for (let i = 0; i < nL; i += 1) tooth(((i + 0.5) / nL) * Math.PI, (1.1 + 1.5 * m) * k, 0.85 * k);
+      for (let i = 0; i < nL; i += 1)
+        tooth(((i + 0.5) / nL) * Math.PI, (1.1 + 1.5 * m) * k, 0.85 * k);
       // lips
       g.strokeStyle = OUT;
       g.lineWidth = 1.6 * k;
@@ -1514,7 +1577,15 @@ const mawFront = (g, p, k, t) => {
         for (let i = 0; i < 4; i += 1) {
           const ph = (t * 0.0021 + i * 0.27) % 1;
           g.beginPath();
-          g.ellipse(x + (i - 1.5) * 2.6 * k, cy + h + (1 + ph * 11) * k, 0.9 * k, 1.7 * k, 0, 0, Math.PI * 2);
+          g.ellipse(
+            x + (i - 1.5) * 2.6 * k,
+            cy + h + (1 + ph * 11) * k,
+            0.9 * k,
+            1.7 * k,
+            0,
+            0,
+            Math.PI * 2
+          );
           g.fill();
         }
       }
@@ -1575,7 +1646,15 @@ const mawFront = (g, p, k, t) => {
       g.fillStyle = `rgba(140,255,90,${0.85 * (1 - sp)})`; // acid drool hanging off the lower lip
       for (let i = 0; i < 3; i += 1) {
         g.beginPath();
-        g.ellipse(x + (i - 1) * 2.8 * k, cy + h + (1 + ((t * 0.003 + i * 0.3) % 1) * 9) * k, 0.9 * k, 1.8 * k, 0, 0, Math.PI * 2);
+        g.ellipse(
+          x + (i - 1) * 2.8 * k,
+          cy + h + (1 + ((t * 0.003 + i * 0.3) % 1) * 9) * k,
+          0.9 * k,
+          1.8 * k,
+          0,
+          0,
+          Math.PI * 2
+        );
         g.fill();
       }
     }
@@ -1661,7 +1740,15 @@ const monster = (g, m, k, t) => {
     [-1, 1].forEach((sd) => {
       g.fillStyle = c.dark;
       g.beginPath();
-      g.ellipse(x + sd * 7 * k, y + 7 * k - (sd * Math.sin(ph) > 0 ? lift * 0.7 : 0), 4.2 * k, 2.6 * k, 0, 0, Math.PI * 2);
+      g.ellipse(
+        x + sd * 7 * k,
+        y + 7 * k - (sd * Math.sin(ph) > 0 ? lift * 0.7 : 0),
+        4.2 * k,
+        2.6 * k,
+        0,
+        0,
+        Math.PI * 2
+      );
       g.fill();
       outline(g, 1);
     });
@@ -1977,7 +2064,13 @@ export const renderWorld = (g, art, s) => {
       for (let c = c0; c < c1; c += 1) {
         const x0 = Math.round(sx(c));
         const y0 = Math.round(sy(r));
-        g.drawImage(art.floor[hash2(c, r) % art.floor.length], x0, y0, Math.round(sx(c + 1)) - x0, Math.round(sy(r + 1)) - y0);
+        g.drawImage(
+          art.floor[hash2(c, r) % art.floor.length],
+          x0,
+          y0,
+          Math.round(sx(c + 1)) - x0,
+          Math.round(sy(r + 1)) - y0
+        );
       }
     }
 
@@ -2014,7 +2107,16 @@ export const renderWorld = (g, art, s) => {
     g.fillRect(x, y, w, h);
   };
   ao(sx(0), sy(wallTop), 0.8 * T, (rows - wallTop) * T, sx(0), 0, sx(0) + 0.8 * T, 0);
-  ao(sx(cols) - 0.8 * T, sy(wallTop), 0.8 * T, (rows - wallTop) * T, sx(cols), 0, sx(cols) - 0.8 * T, 0);
+  ao(
+    sx(cols) - 0.8 * T,
+    sy(wallTop),
+    0.8 * T,
+    (rows - wallTop) * T,
+    sx(cols),
+    0,
+    sx(cols) - 0.8 * T,
+    0
+  );
   ao(sx(0), sy(rows) - 0.8 * T, cols * T, 0.8 * T, 0, sy(rows), 0, sy(rows) - 0.8 * T);
   g.fillStyle = bossRoom ? '#302126' : '#2a2039';
   g.fillRect(sx(0) - 6, sy(0), edge + 6, rows * T);
@@ -2056,7 +2158,8 @@ export const renderWorld = (g, art, s) => {
   });
   const list = people.map((p) => ({ ...p, sx: sx(p.mx), sy: sy(p.my) }));
   list.forEach((p) => {
-    if (p.run && p.moving && p.dir && !p.z) drawables.push({ y: p.sy - 0.5, draw: () => runTrail(g, p, k, t) }); // white speed lines behind a sprinter
+    if (p.run && p.moving && p.dir && !p.z)
+      drawables.push({ y: p.sy - 0.5, draw: () => runTrail(g, p, k, t) }); // white speed lines behind a sprinter
     const eater = p.eaten ? list.find((o) => o.id === p.eaten) : null; // somebody being swallowed is drawn in front of the eater's throat but behind the teeth
     drawables.push({ y: eater ? eater.sy + 0.5 : p.sy + (p.carried ? 0.6 : 0), draw: () => drawBody(g, p, k, t) });
     if ((p.maw || 0) > 0.04 || p.spit > 0 || p.burp > 0) {
@@ -2066,7 +2169,13 @@ export const renderWorld = (g, art, s) => {
     }
     const hot = p.grip || p.choked || p.gore > 0.3 || p.belly > 0.3; // the two in an ultimate are lit up brightly so you can see them
     const acid = (p.acid > 0.3 && !p.pillar) || p.digest > 0.3; // green light from the acid (and from the caster's belly while it digests)
-    const col = p.pillar ? '255,225,140' : acid ? '130,255,90' : hot ? '255,130,130' : '255,205,140';
+    const col = p.pillar
+      ? '255,225,140'
+      : acid
+        ? '130,255,90'
+        : hot
+          ? '255,130,130'
+          : '255,205,140';
     const big = p.pillar || hot || acid;
     lights.push({
       x: p.sx,
@@ -2079,24 +2188,9 @@ export const renderWorld = (g, art, s) => {
     });
   });
   list.forEach((p) => {
-    const targetId = p.carryTarget || p.grip;
-
-    if (!targetId) return;
-
-    const v = list.find((o) => o.id === targetId);
-
-    if (!v) return;
-
-    drawables.push({
-      y: Math.max(p.sy, v.sy) + 1.2,
-      draw: () => {
-        if (p.carryTarget) {
-          carryGrip(g, p, v, k, t);
-        } else {
-          grip(g, p, v, k, t);
-        }
-      },
-    });
+    if (!p.grip && !p.carryTarget) return;
+    const v = list.find((o) => o.id === (p.grip || p.carryTarget));
+    if (v) drawables.push({ y: Math.max(p.sy, v.sy) + 0.5, draw: () => p.carryTarget ? carryGrip(g, p, v, k, t) : grip(g, p, v, k, t) });
   });
   (s.monsters || []).forEach((m) => {
     const mm = { ...m, sx: sx(m.mx), sy: sy(m.my) };
@@ -2118,7 +2212,8 @@ export const renderWorld = (g, art, s) => {
   // a light with a bad number would crash the canvas, so those are thrown away
   for (let i = lights.length - 1; i >= 0; i -= 1) {
     const L = lights[i];
-    if (!Number.isFinite(L.x) || !Number.isFinite(L.y) || !Number.isFinite(L.r)) lights.splice(i, 1);
+    if (!Number.isFinite(L.x) || !Number.isFinite(L.y) || !Number.isFinite(L.r))
+      lights.splice(i, 1);
   }
 
   // lighting: darkness with soft holes at every light, then a warm glow on top
@@ -2129,7 +2224,8 @@ export const renderWorld = (g, art, s) => {
   lg.fillStyle = bossRoom ? 'rgba(25,5,8,0.46)' : 'rgba(9,5,20,0.6)';
   lg.fillRect(0, 0, rw, rh);
   lg.globalCompositeOperation = 'destination-out';
-  const flick = (L) => 1 + Math.sin(t * 0.013 + L.i * 1.7) * 0.05 + Math.sin(t * 0.031 + L.i) * 0.03;
+  const flick = (L) =>
+    1 + Math.sin(t * 0.013 + L.i * 1.7) * 0.05 + Math.sin(t * 0.031 + L.i) * 0.03;
   lights.forEach((L) => {
     const x = L.x - rx;
     const y = L.y - ry;
@@ -2154,7 +2250,9 @@ export const renderWorld = (g, art, s) => {
   // drifting dust in the torch light
   for (let i = 0; i < 16; i += 1) {
     const mx = (((i * 7.3 + t * 0.00007 * (1 + (i % 3))) % cols) + cols) % cols;
-    const my = (((i * 5.1 + Math.sin(t * 0.0004 + i) * 0.5 - t * 0.00005 * (1 + (i % 2))) % rows) + rows) % rows;
+    const my =
+      (((i * 5.1 + Math.sin(t * 0.0004 + i) * 0.5 - t * 0.00005 * (1 + (i % 2))) % rows) + rows) %
+      rows;
     const dx = sx(mx);
     const dy = sy(my);
     if (dx > rx && dx < rx + rw && dy > ry && dy < ry + rh) {
@@ -2165,7 +2263,14 @@ export const renderWorld = (g, art, s) => {
   g.globalCompositeOperation = 'source-over';
 
   // vignette
-  const vg = g.createRadialGradient(rx + rw / 2, ry + rh / 2, rh * 0.4, rx + rw / 2, ry + rh / 2, Math.max(rw, rh) * 0.72);
+  const vg = g.createRadialGradient(
+    rx + rw / 2,
+    ry + rh / 2,
+    rh * 0.4,
+    rx + rw / 2,
+    ry + rh / 2,
+    Math.max(rw, rh) * 0.72
+  );
   vg.addColorStop(0, 'rgba(5,2,12,0)');
   vg.addColorStop(1, 'rgba(5,2,12,0.55)');
   g.fillStyle = vg;
@@ -2197,7 +2302,10 @@ export const renderWorld = (g, art, s) => {
       const ph = (t * 0.004 + i * 0.37) % 1;
       const r0 = (0.7 + ph * 1.2) * T;
       const r1 = r0 + (0.35 + (i % 3) * 0.12) * T;
-      g.strokeStyle = i % 2 ? `rgba(${gc},${(1 - ph) * 0.8 * f.amt})` : `rgba(255,255,255,${(1 - ph) * 0.7 * f.amt})`;
+      g.strokeStyle =
+        i % 2
+          ? `rgba(${gc},${(1 - ph) * 0.8 * f.amt})`
+          : `rgba(255,255,255,${(1 - ph) * 0.7 * f.amt})`;
       g.lineWidth = (1 + (i % 3) * 0.6) * k;
       g.beginPath();
       g.moveTo(fx0 + Math.cos(ang) * r0, fy0 + Math.sin(ang) * r0 * 0.8);
@@ -2265,7 +2373,13 @@ export const renderWorld = (g, art, s) => {
       const dist = u * 42 * k;
       g.fillStyle = `rgba(205,190,165,${0.55 * (1 - u)})`;
       g.beginPath();
-      g.arc(x + Math.cos(ang) * dist, y + Math.sin(ang) * dist * 0.4 - u * 10 * k, (4 + u * 7) * k, 0, Math.PI * 2);
+      g.arc(
+        x + Math.cos(ang) * dist,
+        y + Math.sin(ang) * dist * 0.4 - u * 10 * k,
+        (4 + u * 7) * k,
+        0,
+        Math.PI * 2
+      );
       g.fill();
     }
     g.font = `900 ${Math.round(24 * Math.max(0.9, k))}px "Geist Mono", ui-monospace, monospace`;

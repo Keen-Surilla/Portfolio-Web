@@ -156,6 +156,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
 
         let dy = (w.keys.has('down') ? 1 : 0) - (w.keys.has('up') ? 1 : 0);
 
+        const frameX = me.x, frameY = me.y;
         const grab = stepGrapple(w, t, dt, dx, dy);
         const locked = grab.locked || w.transitioning || w.slams.some((q) => q.a === w.id || q.v === w.id);
 
@@ -198,6 +199,9 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
         const moved = me.x !== px || me.y !== py;
 
         w.meMoving = moved;
+        w.netVx = dt > 0 ? (me.x-frameX)/dt : 0;
+        w.netVy = dt > 0 ? (me.y-frameY)/dt : 0;
+        const netMoving = Math.hypot(w.netVx,w.netVy) > .02;
 
         if (moved) {
           w.stuck = false;
@@ -221,8 +225,9 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
         }
 
         // Broadcast player position
-        if (w.channel && w.subscribed && t - w.lastSent > (grappleBusy(w,w.id) ? 65 : SEND_MS) && (grappleBusy(w, w.id) || Math.abs(me.x - (w.sent.x ?? -9)) > 0.01 || Math.abs(me.y - (w.sent.y ?? -9)) > 0.01)) {
+        if (w.channel && w.subscribed && t - w.lastSent > (grappleBusy(w,w.id) ? 65 : Math.min(SEND_MS, 90)) && (grappleBusy(w, w.id) || netMoving !== w.sentMoving || Math.abs(me.x - (w.sent.x ?? -9)) > 0.01 || Math.abs(me.y - (w.sent.y ?? -9)) > 0.01)) {
           w.lastSent = t;
+          w.sentMoving = netMoving;
 
           w.sent = {
             x: me.x,
@@ -238,6 +243,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
               y: +(me.y / WROWS).toFixed(4),
               r: running && moved ? 1 : 0,
               air: grappleAir(w),
+              vx: w.netVx, vy: w.netVy,
             },
           });
         }
@@ -397,30 +403,36 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
       }
 
       // Frame-rate-independent remote player interpolation.
-      const follow = 1 - Math.exp(-14 * dt);
+      const follow = 1 - Math.exp(-22 * dt);
 
       w.others.forEach((p) => {
         if (p.grappleAir) {
           const a = p.airVisual || (p.airVisual = {...p.grappleAir});
           const blend = 1 - Math.exp(-18 * dt);
-          a.z += (p.grappleAir.z - a.z) * blend;
-          a.age += (p.grappleAir.age - a.age) * blend;
+          const elapsed = Math.min(.12, Math.max(0,(t-(p.posAt || t))/1000));
+          const travel = p.grappleAir.rest ? 0 : elapsed;
+          const targetZ = Math.max(0,p.grappleAir.z + (p.grappleAir.vz || 0)*travel - 9*travel*travel);
+          a.z += (targetZ - a.z) * blend;
+          a.age += (p.grappleAir.age + travel - a.age) * blend;
           a.rest = p.grappleAir.rest;
         } else if (p.airVisual) {
           p.airVisual.z *= Math.exp(-20 * dt);
           if (p.airVisual.z < .015) p.airVisual = null;
         }
-        const dx = (p.tx - p.x) * WCOLS;
-        const dy = (p.ty - p.y) * WROWS;
+        const lead = Math.min(.10, Math.max(0,(t-(p.posAt || t))/1000));
+        const targetX = Math.max(0,Math.min(1,p.tx + (p.vx || 0)*lead/WCOLS));
+        const targetY = Math.max(0,Math.min(1,p.ty + (p.vy || 0)*lead/WROWS));
+        const dx = (targetX - p.x) * WCOLS;
+        const dy = (targetY - p.y) * WROWS;
 
         const distance = Math.hypot(dx, dy);
 
         if (distance < 0.015) {
-          p.x = p.tx;
-          p.y = p.ty;
+          p.x = targetX;
+          p.y = targetY;
         } else {
-          p.x += (p.tx - p.x) * follow;
-          p.y += (p.ty - p.y) * follow;
+          p.x += (targetX - p.x) * follow;
+          p.y += (targetY - p.y) * follow;
         }
       });
 
@@ -793,7 +805,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
         }
 
         return mkPerson(id, p.x * WCOLS, p.y * WROWS, p.jumpAt || -1e9, {
-          moving: Math.abs(p.tx - p.x) * WCOLS > 0.03 || Math.abs(p.ty - p.y) * WROWS > 0.03,
+          moving: Math.hypot(p.vx || 0, p.vy || 0) > .05 || Math.hypot(ddx,ddy) > .03,
 
           run: !!p.run,
           dir: p.dir,

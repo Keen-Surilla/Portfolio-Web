@@ -52,6 +52,7 @@ const sendPosition = () => {
       y: +(w.me.y / WROWS).toFixed(4),
       r: w.meMoving && w.keys.has('run') ? 1 : 0,
       air: grappleAir(w),
+      vx: w.netVx || 0, vy: w.netVy || 0,
     },
   });
 };
@@ -95,7 +96,10 @@ channel.on(
       p.tx = clamp(num(payload.x, p.tx), 0, 1);
       p.ty = clamp(num(payload.y, p.ty), 0, 1);
       p.run = payload.r === 1;
-      p.grappleAir = payload.air && Number.isFinite(payload.air.z) ? { z: clamp(payload.air.z, 0, 3), age: clamp(num(payload.air.age, 0), 0, 5), rest: clamp(num(payload.air.rest, 0), 0, 1) } : null;
+      p.posAt = performance.now();
+      p.vx = clamp(num(payload.vx,0),-9,9);
+      p.vy = clamp(num(payload.vy,0),-9,9);
+      p.grappleAir = payload.air && Number.isFinite(payload.air.z) ? { z: clamp(payload.air.z, 0, 3), age: clamp(num(payload.air.age, 0), 0, 5), rest: clamp(num(payload.air.rest, 0), 0, 1), vz: clamp(num(payload.air.vz,0),-18,5) } : null;
     });
 
     channel.on('broadcast', { event: 'grapple' }, ({ payload }) => { if (current()) receiveGrapple(w, payload, performance.now()); });
