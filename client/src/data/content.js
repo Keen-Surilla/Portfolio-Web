@@ -20,7 +20,7 @@ export const hero = {
 };
 
 export const stats = [
-  { value: '5', label: 'projects' },
+  { value: '4', label: 'projects' },
   { value: '4th', label: 'year BS Information Technology' },
   { value: 'OJT', label: 'open to internship opportunities' },
 ];
@@ -69,18 +69,10 @@ export const moreProjects = [
     image: img('boteco.png'),
     link: 'https://www.figma.com/design/5ubN5RoLgjlHjOJ5JjJkuq/Prototype-Boteco?node-id=0-1&t=n5eENYjZPjDNt1bg-1',
   },
-  {
-    title: 'Awesome Todos',
-    badges: ['Web app', 'UI design'],
-    description: 'Designed a task management interface in Figma with task organization and priority levels to support a clear and structured workflow.',
-    technologies: ['Figma', 'Render'],
-    image: img('todos-project.png'),
-    link: 'https://surilla-keen.onrender.com/',
-  },
 ];
 
 export const stack = [
-  { group: 'Frontend', items: ['React', 'TypeScript','Vite', 'JavaScript', 'HTML5', 'CSS3', 'Tailwind CSS'] },
+  { group: 'Frontend', items: ['React', 'TypeScript', 'Vite', 'JavaScript', 'HTML5', 'CSS3', 'Tailwind CSS'] },
   { group: 'Backend & Database', items: ['Supabase', 'PostgreSQL', 'Node.js', 'RBAC', 'RLS'] },
   { group: 'Security & Identity', items: ['Supabase Auth', 'JWT', 'SHA'] },
   { group: 'Developer Tools', items: ['Git', 'GitHub', 'Visual Studio Code', 'ClickUp', 'Arduino IDE'] },
