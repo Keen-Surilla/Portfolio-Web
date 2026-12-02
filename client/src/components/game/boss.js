@@ -1,43 +1,23 @@
+import { beginBossSkill, BOSS_SKILLS, chooseBossSkill, releaseBossSkill, updateBossProjectiles } from './bossSkills';
+import { CHOKE_CD, PUNCH_CD, WCOLS, WROWS } from './constants';
 
-import {
-  WCOLS,
-  WROWS,
-  PUNCH_CD,
-  CHOKE_CD,
-} from './constants';
-import {
-  BOSS_SKILLS,
-  chooseBossSkill,
-  beginBossSkill,
-  releaseBossSkill,
-  updateBossProjectiles,
-} from './bossSkills';
 export const BOSS_ATTACK_RANGE = 2;
 export const BOSS_NORMAL_DAMAGE = 25;
 export const BOSS_ULT_DAMAGE = 150;
 export const BOSS_RESET_SECONDS = 10;
 
-
 function createEncounterId() {
-  if (
-    typeof window !== 'undefined' &&
-    window.crypto &&
-    typeof window.crypto.randomUUID === 'function'
-  ) {
+  if (typeof window !== 'undefined' && window.crypto && typeof window.crypto.randomUUID === 'function') {
     return window.crypto.randomUUID();
   }
 
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(
-    /[xy]/g,
-    (c) => {
-      const r = Math.floor(Math.random() * 16);
-      const v = c === 'x' ? r : (r & 0x3) | 0x8;
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = Math.floor(Math.random() * 16);
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
 
-      return v.toString(16);
-    }
-  );
+    return v.toString(16);
+  });
 }
-
 
 export const makeBoss = (n = 1, attackId = 0) => ({
   x: WCOLS / 2,
@@ -62,8 +42,7 @@ export const makeBoss = (n = 1, attackId = 0) => ({
   projectiles: [],
 });
 
-export const bossHost = (w) =>
-  [w.id, ...w.others.keys()].sort()[0];
+export const bossHost = (w) => [w.id, ...w.others.keys()].sort()[0];
 
 // Boss movement and attack state machine
 
@@ -77,19 +56,12 @@ export function updateBoss(b, players, dt) {
 
   const ratio = b.hp / b.maxHp;
 
-  b.phase =
-    ratio > .66 ? 1 :
-    ratio > .33 ? 2 : 3;
+  b.phase = ratio > 0.66 ? 1 : ratio > 0.33 ? 2 : 3;
 
   b.timer += dt;
 
   if (b.state === 'chase') {
-    const p = players.reduce((a, p) =>
-      Math.hypot(p.x - b.x, p.y - b.y) <
-      Math.hypot(a.x - b.x, a.y - b.y)
-        ? p
-        : a
-    );
+    const p = players.reduce((a, p) => (Math.hypot(p.x - b.x, p.y - b.y) < Math.hypot(a.x - b.x, a.y - b.y) ? p : a));
 
     const dx = p.x - b.x;
     const dy = p.y - b.y;
@@ -97,10 +69,7 @@ export function updateBoss(b, players, dt) {
 
     b.facing = Math.atan2(dy, dx);
 
-    const recovery =
-      b.phase === 3 ? 1.4 :
-      b.phase === 2 ? 2 :
-      2.5;
+    const recovery = b.phase === 3 ? 1.4 : b.phase === 2 ? 2 : 2.5;
 
     if (b.timer >= recovery) {
       const skill = chooseBossSkill(b, distance);
@@ -111,26 +80,20 @@ export function updateBoss(b, players, dt) {
       }
     }
 
-    const step = Math.min(
-      Math.max(0, distance - 1.4),
-      (1.25 + b.phase * .375) * dt
-    );
+    const step = Math.min(Math.max(0, distance - 1.4), (1.25 + b.phase * 0.375) * dt);
 
-   if (distance > 0 && step > 0) {
-  b.x += dx / distance * step;
-  b.y += dy / distance * step;
+    if (distance > 0 && step > 0) {
+      b.x += (dx / distance) * step;
+      b.y += (dy / distance) * step;
 
-  b.moving = true;
-}
-
+      b.moving = true;
+    }
   } else if (b.state === 'telegraph') {
     if (b.timer >= (b.castTime || 1)) {
       releaseBossSkill(b);
     }
-
   } else if (b.state === 'slam') {
-    const skill = BOSS_SKILLS[b.skill] ||
-      BOSS_SKILLS.slam;
+    const skill = BOSS_SKILLS[b.skill] || BOSS_SKILLS.slam;
 
     if (b.timer >= skill.duration) {
       b.state = 'chase';
@@ -142,7 +105,6 @@ export function updateBoss(b, players, dt) {
   return b;
 }
 
-
 // Send authoritative boss state
 function broadcastBoss(w) {
   if (!w.channel || !w.subscribed || !w.boss) return;
@@ -152,21 +114,16 @@ function broadcastBoss(w) {
     event: 'boss-state',
     payload: {
       id: w.id,
-      boss: { ...w.boss },
+      boss: {
+        ...w.boss,
+      },
     },
   });
 }
 
 // Host validates incoming player attacks
 export function receiveBossAttack(w, payload, now) {
-  if (
-    w.mapId !== 'boss' ||
-    !w.bossReady ||
-    bossHost(w) !== w.id ||
-    !w.boss ||
-    w.boss.dead ||
-    !payload
-  ) return false;
+  if (w.mapId !== 'boss' || !w.bossReady || bossHost(w) !== w.id || !w.boss || w.boss.dead || !payload) return false;
 
   const b = w.boss;
   const { id, kind, encounterId } = payload;
@@ -195,10 +152,7 @@ export function receiveBossAttack(w, payload, now) {
 
   if (!player) return false;
 
-  const distance = Math.hypot(
-    player.x - b.x,
-    player.y - b.y
-  );
+  const distance = Math.hypot(player.x - b.x, player.y - b.y);
 
   if (distance > BOSS_ATTACK_RANGE) {
     return false;
@@ -209,10 +163,7 @@ export function receiveBossAttack(w, payload, now) {
 
   const key = `${id}:${kind}`;
 
-  const cooldown =
-    kind === 'ultimate'
-      ? CHOKE_CD
-      : PUNCH_CD;
+  const cooldown = kind === 'ultimate' ? CHOKE_CD : PUNCH_CD;
 
   if ((b.cooldowns[key] || 0) > 0) {
     return false;
@@ -220,27 +171,22 @@ export function receiveBossAttack(w, payload, now) {
 
   b.cooldowns[key] = cooldown / 1000;
 
-  const damage =
-    kind === 'ultimate'
-      ? BOSS_ULT_DAMAGE
-      : BOSS_NORMAL_DAMAGE;
+  const damage = kind === 'ultimate' ? BOSS_ULT_DAMAGE : BOSS_NORMAL_DAMAGE;
 
   b.hp = Math.max(0, b.hp - damage);
   b.hitId = (b.hitId || 0) + 1;
 
   const ratio = b.hp / b.maxHp;
 
-  b.phase =
-    ratio > .66 ? 1 :
-    ratio > .33 ? 2 : 3;
+  b.phase = ratio > 0.66 ? 1 : ratio > 0.33 ? 2 : 3;
 
-if (b.hp === 0) {
-  b.dead = true;
-  b.state = 'defeated';
-  b.timer = 0;
-  b.projectiles = [];
-  b.moving = false; // ADD HERE
-}
+  if (b.hp === 0) {
+    b.dead = true;
+    b.state = 'defeated';
+    b.timer = 0;
+    b.projectiles = [];
+    b.moving = false; // ADD HERE
+  }
   broadcastBoss(w);
 
   return true;
@@ -248,21 +194,9 @@ if (b.hp === 0) {
 
 // Local player requests an attack
 export function attackBoss(w, kind, now) {
-  if (
-    w.mapId !== 'boss' ||
-    !w.me ||
-    !w.boss ||
-    w.boss.dead ||
-    w.health?.dead ||
-    !w.subscribed ||
-    !w.bossReady ||
-    !w.channel
-  ) return false;
+  if (w.mapId !== 'boss' || !w.me || !w.boss || w.boss.dead || w.health?.dead || !w.subscribed || !w.bossReady || !w.channel) return false;
 
-  const distance = Math.hypot(
-    w.me.x - w.boss.x,
-    w.me.y - w.boss.y
-  );
+  const distance = Math.hypot(w.me.x - w.boss.x, w.me.y - w.boss.y);
 
   if (distance > BOSS_ATTACK_RANGE) {
     return false;
@@ -270,13 +204,9 @@ export function attackBoss(w, kind, now) {
 
   const ultimate = kind === 'ultimate';
 
-  const last = ultimate
-    ? w.lastChoke
-    : w.lastPunch;
+  const last = ultimate ? w.lastChoke : w.lastPunch;
 
-  const cooldown = ultimate
-    ? CHOKE_CD
-    : PUNCH_CD;
+  const cooldown = ultimate ? CHOKE_CD : PUNCH_CD;
 
   if (now - (last ?? -Infinity) < cooldown) {
     return false;
@@ -313,12 +243,7 @@ export function attackBoss(w, kind, now) {
 
 // Host simulation
 export function tickBoss(w, dt, now) {
-  if (
-    !w.me ||
-    !w.subscribed ||
-    !w.bossReady ||
-    bossHost(w) !== w.id
-  ) return;
+  if (!w.me || !w.subscribed || !w.bossReady || bossHost(w) !== w.id) return;
 
   if (!w.boss) {
     w.boss = makeBoss(w.others.size + 1);
@@ -340,10 +265,7 @@ export function tickBoss(w, dt, now) {
     b.timer += dt;
 
     if (b.timer >= BOSS_RESET_SECONDS) {
-      w.boss = makeBoss(
-        w.others.size + 1,
-        b.attackId
-      );
+      w.boss = makeBoss(w.others.size + 1, b.attackId);
 
       broadcastBoss(w);
     }
@@ -357,7 +279,7 @@ export function tickBoss(w, dt, now) {
 
     const players = [
       ...(w.health?.dead ? [] : [w.me]),
-      ...Array.from(w.others.values(), p => ({
+      ...Array.from(w.others.values(), (p) => ({
         x: p.tx * WCOLS,
         y: p.ty * WROWS,
       })),
@@ -379,17 +301,8 @@ export function receiveBoss(w, payload) {
   if (
     !b ||
     payload.id !== bossHost(w) ||
-    ![
-      'chase',
-      'telegraph',
-      'slam',
-      'defeated',
-    ].includes(b.state) ||
-    ![
-      'x', 'y', 'hp', 'maxHp',
-      'phase', 'timer', 'slamX',
-      'slamY', 'attackId',
-    ].every(k => Number.isFinite(b[k])) ||
+    !['chase', 'telegraph', 'slam', 'defeated'].includes(b.state) ||
+    !['x', 'y', 'hp', 'maxHp', 'phase', 'timer', 'slamX', 'slamY', 'attackId'].every((k) => Number.isFinite(b[k])) ||
     b.x < 0 ||
     b.x > WCOLS ||
     b.y < 0 ||
@@ -397,10 +310,13 @@ export function receiveBoss(w, payload) {
     b.maxHp <= 0 ||
     b.hp < 0 ||
     b.hp > b.maxHp
-  ) return;
+  )
+    return;
 
   w.boss = {
     ...b,
-    cooldowns: { ...b.cooldowns },
+    cooldowns: {
+      ...b.cooldowns,
+    },
   };
 }
