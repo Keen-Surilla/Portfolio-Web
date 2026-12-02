@@ -95,3 +95,7 @@
 .gm-action-stack .gm-btn { pointer-events: auto; touch-action: none; }
 .gm-action-stack .gm-grapple-actions { position: static; pointer-events: none; }
 .gm-controls.is-under { align-items: flex-end; }
+
+.gm-grab-feedback { max-width: 156px; font: 400 0.65rem var(--font-mono); color: var(--text-heading); text-align: right; pointer-events: none; }
+.gm-action-stack .gm-grapple-actions { pointer-events: auto; }
+.gm-action-stack .gm-grapple-actions .gm-btn { position: relative; pointer-events: auto; z-index: 1; }

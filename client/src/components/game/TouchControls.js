@@ -49,29 +49,25 @@ export const Joystick = ({ onMove, onEnd }) => {
 
 export const ActBtn = ({ cls, label, aria, onPress }) => {
   const [down, setDown] = useState(false);
-  const up = () => setDown(false);
   const lastPress = useRef(-Infinity);
+  const up = () => setDown(false);
   const press = (e) => {
-    if (performance.now() - lastPress.current < 80) return;
-    lastPress.current = performance.now();
+    e.stopPropagation();
+    if (e.cancelable) e.preventDefault();
+    const now = performance.now();
+    if (now - lastPress.current < 160) return;
+    lastPress.current = now;
     setDown(true);
     onPress(e);
   };
   return (
-    <button
-      type="button"
-      className={`gm-btn ${cls}${down ? ' down' : ''}`}
+    <button type="button" className={`gm-btn ${cls}${down ? ' down' : ''}`}
       aria-label={aria}
-      onPointerDown={(e) => { if (e.pointerType !== 'touch') press(e); }}
-      onTouchStart={press}
-      onTouchEnd={up}
-      onTouchCancel={up}
-      onClick={(e) => { if (e.detail === 0) { press(e); up(); } }}
-      onPointerUp={up}
-      onPointerCancel={up}
-      onPointerLeave={up}
-      onContextMenu={(e) => e.preventDefault()}
-    >
+      onPointerDown={press} onTouchStart={press}
+      onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
+      onTouchEnd={up} onTouchCancel={up}
+      onClick={(e) => { if (e.detail === 0 || performance.now() - lastPress.current > 500) press(e); up(); }}
+      onContextMenu={(e) => e.preventDefault()}>
       {label}
     </button>
   );

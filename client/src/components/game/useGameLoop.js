@@ -221,7 +221,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
         }
 
         // Broadcast player position
-        if (w.channel && w.subscribed && t - w.lastSent > SEND_MS && (grappleBusy(w, w.id) || Math.abs(me.x - (w.sent.x ?? -9)) > 0.01 || Math.abs(me.y - (w.sent.y ?? -9)) > 0.01)) {
+        if (w.channel && w.subscribed && t - w.lastSent > (grappleBusy(w,w.id) ? 65 : SEND_MS) && (grappleBusy(w, w.id) || Math.abs(me.x - (w.sent.x ?? -9)) > 0.01 || Math.abs(me.y - (w.sent.y ?? -9)) > 0.01)) {
           w.lastSent = t;
 
           w.sent = {
@@ -400,6 +400,16 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
       const follow = 1 - Math.exp(-14 * dt);
 
       w.others.forEach((p) => {
+        if (p.grappleAir) {
+          const a = p.airVisual || (p.airVisual = {...p.grappleAir});
+          const blend = 1 - Math.exp(-18 * dt);
+          a.z += (p.grappleAir.z - a.z) * blend;
+          a.age += (p.grappleAir.age - a.age) * blend;
+          a.rest = p.grappleAir.rest;
+        } else if (p.airVisual) {
+          p.airVisual.z *= Math.exp(-20 * dt);
+          if (p.airVisual.z < .015) p.airVisual = null;
+        }
         const dx = (p.tx - p.x) * WCOLS;
         const dy = (p.ty - p.y) * WROWS;
 

@@ -68,11 +68,13 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
       face: 1,
     };
   }
+  const [grabMessage, setGrabMessage] = useState('');
+  world.current.grabMessage = setGrabMessage;
   const [mapId, setMapId] = useState('hall');
   const [focused, setFocused] = useState(false);
   const [online, setOnline] = useState(0);
   const [layout, setLayout] = useState({ cx: 0, cy: 0, top: 0, right: 0, w: 0, h: 0 });
-  const coarse = useMedia('(pointer: coarse)');                   // a touch screen: show the joystick
+  const coarse = useMedia('(any-pointer: coarse)');                   // a touch screen: show the joystick
   const hasCursor = useMedia('(hover: hover) and (pointer: fine)'); // a mouse: clicking outside the room exits
   const hiddenRef = useRef(hidden);
   hiddenRef.current = hidden;
@@ -97,11 +99,9 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
       if (el && el.closest && el.closest('.game-canvas')) e.preventDefault();
     };
     document.addEventListener('selectionchange', clear);
-    document.addEventListener('touchstart', stop, { passive: false });
     document.addEventListener('contextmenu', stop);
     return () => {
       document.removeEventListener('selectionchange', clear);
-      document.removeEventListener('touchstart', stop);
       document.removeEventListener('contextmenu', stop);
       body.style.userSelect = prev;
       body.style.webkitUserSelect = prevWebkit;
@@ -201,12 +201,15 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
   };
   const stickEnd = () => ['left', 'right', 'up', 'down', 'run'].forEach((key) => world.current.keys.delete(key));
   const tap = (flag) => (e) => {
-    e.preventDefault();
+    if (e.cancelable) e.preventDefault();
     const w = world.current;
-    if (!w.audio) w.audio = makeAudio();
-    if (w.audio && w.audio.ctx.state === 'suspended') w.audio.ctx.resume();
+    if (!identity.current.name) return;
+    w[flag] = true;
     setFocused(true);
-    if (identity.current.name) world.current[flag] = true;
+    try {
+      if (!w.audio) w.audio = makeAudio();
+      if (w.audio?.ctx?.state === 'suspended') w.audio.ctx.resume().catch(() => {});
+    } catch (error) { console.warn('Game audio unavailable', error); }
   };
 
   if (!chatClient) return null;
@@ -245,6 +248,7 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
         >
           <Joystick onMove={stickMove} onEnd={stickEnd} />
           <div className="gm-action-stack">
+          {mapId === 'hall' && grabMessage && <span className="gm-grab-feedback" role="status">{grabMessage}</span>}
           {mapId === 'hall' && <div className="gm-grapple-actions">
             <ActBtn cls="gm-grab" label="GRAB" aria="Grab nearby player" onPress={tap('wantGrab')} />
             <ActBtn cls="gm-throw" label="THROW" aria="Throw carried player" onPress={tap('wantThrow')} />

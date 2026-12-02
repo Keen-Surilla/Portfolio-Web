@@ -722,7 +722,7 @@ const person = (g, p, k, t) => {
   const lift = z * 40 * k - 6 * k * flat; // the body sinks a little when lying down
   const ph = t * 0.0105 * (p.run ? 1.6 : 1) + p.seed;
   const walking = p.moving && !z;
-  const sw = walking ? Math.sin(ph) : 0;
+  const sw = p.carried ? Math.sin(t * 0.025 + p.seed) * 1.5 : walking ? Math.sin(ph) : 0;
   const bob = walking
     ? -Math.abs(Math.sin(ph)) * 3 * k * (p.run ? 1.3 : 1)
     : Math.sin(t * 0.003 + p.seed) * 0.8 * k;
@@ -820,7 +820,7 @@ const person = (g, p, k, t) => {
   });
   // arms (they reach up when jumping or lifting, and punch when fighting)
   [-1, 1].forEach((side) => {
-    if (p.grip) return; // while choking, both arms are drawn by the room (they reach the victim's throat)
+    if (p.grip || p.carryTarget) return; // while choking, both arms are drawn by the room (they reach the victim's throat)
     const ax = x + side * 6.5 * k;
     const ay = y - 6 * k + bob;
     let hx = x + side * 9 * k;
@@ -981,16 +981,43 @@ const runTrail = (g, p, k, t) => {
 };
 
 // The attacker's two arms reaching up to the victim's throat, with fists around the neck.
+// Match the same rotation pivot and elevation used by person().
+const carryGrip = (g, a, v, k, t) => {
+  const pal = HEROES[(a.avatar | 0) % HEROES.length];
+  const rot = v.rot || 0;
+  const lift = (v.z || 0) * 40 * k - 6 * k * Math.abs(Math.sin(rot));
+  const bob = (v.bob || 0) + lift;
+  g.save();
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  [-1, 1].forEach((side) => {
+    const ax = a.sx + side * 6.5 * k;
+    const ay = a.sy - 6 * k + (a.bob || 0);
+    // Two separate points along the torso, transformed around its actual pivot.
+    const lx = side * 3 * k;
+    const ly = (side === -1 ? 4 : 11) * k + bob;
+    const hx = v.sx + Math.cos(rot) * lx - Math.sin(rot) * ly;
+    const hy = v.sy - 10 * k - lift + Math.sin(rot) * lx + Math.cos(rot) * ly;
+    const ex = (ax + hx) / 2 + side * 5 * k;
+    const ey = (ay + hy) / 2 + 4 * k;
+    g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(ex, ey, hx, hy);
+    g.strokeStyle = OUT; g.lineWidth = 5.4 * k; g.stroke();
+    g.strokeStyle = pal.tunic; g.lineWidth = 3.2 * k; g.stroke();
+    g.fillStyle = SKIN; g.beginPath(); g.arc(hx, hy, 3 * k, 0, Math.PI * 2); g.fill(); outline(g, 1.2);
+  });
+  g.restore();
+};
+
 const grip = (g, a, v, k, t) => {
   const pal = HEROES[(a.avatar | 0) % HEROES.length];
   const nx = v.sx;
-  const ny = v.sy - 13 * k - (v.z || 0) * 40 * k + Math.sin(t * 0.03) * 1.2 * k;
+  const ny = v.sy - (a.carryTarget ? 4 : 13) * k - (v.z || 0) * 40 * k + Math.sin(t * 0.03) * 1.2 * k;
   g.save();
   g.lineCap = 'round';
   [-1, 1].forEach((side) => {
     const ax = a.sx + side * 6.5 * k;
     const ay = a.sy - 6 * k;
-    const hx = nx + side * 3.5 * k;
+    const hx = nx + side * (a.carryTarget ? 9 : 3.5) * k;
     const hy = ny + 1 * k;
     g.strokeStyle = OUT;
     g.lineWidth = 4.6 * k;
@@ -2128,7 +2155,7 @@ export const renderWorld = (g, art, s) => {
     if (p.run && p.moving && p.dir && !p.z)
       drawables.push({ y: p.sy - 0.5, draw: () => runTrail(g, p, k, t) }); // white speed lines behind a sprinter
     const eater = p.eaten ? list.find((o) => o.id === p.eaten) : null; // somebody being swallowed is drawn in front of the eater's throat but behind the teeth
-    drawables.push({ y: eater ? eater.sy + 0.5 : p.sy, draw: () => drawBody(g, p, k, t) });
+    drawables.push({ y: eater ? eater.sy + 0.5 : p.sy + (p.carried ? 0.6 : 0), draw: () => drawBody(g, p, k, t) });
     if ((p.maw || 0) > 0.04 || p.spit > 0 || p.burp > 0) {
       // the open mouth: back layer, then (after the victim) the front layer
       drawables.push({ y: p.sy + 0.2, draw: () => mawBack(g, p, k, t) });
@@ -2155,9 +2182,9 @@ export const renderWorld = (g, art, s) => {
     });
   });
   list.forEach((p) => {
-    if (!p.grip) return;
-    const v = list.find((o) => o.id === p.grip);
-    if (v) drawables.push({ y: Math.max(p.sy, v.sy) + 0.5, draw: () => grip(g, p, v, k, t) });
+    if (!p.grip && !p.carryTarget) return;
+    const v = list.find((o) => o.id === (p.grip || p.carryTarget));
+    if (v) drawables.push({ y: Math.max(p.sy, v.sy) + 0.5, draw: () => p.carryTarget ? carryGrip(g, p, v, k, t) : grip(g, p, v, k, t) });
   });
   (s.monsters || []).forEach((m) => {
     const mm = { ...m, sx: sx(m.mx), sy: sy(m.my) };
