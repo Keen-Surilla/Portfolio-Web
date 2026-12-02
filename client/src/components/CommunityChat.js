@@ -20,7 +20,12 @@ const readAvatar = () => {
 };
 
 // React prints text as plain text, so messages can never run as HTML or scripts.
-const cleanName = (v) => v.replace(/[^\p{L}\p{N} _.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
+const cleanName = (v) =>
+  v
+    .replace(/[^\p{L}\p{N} _.-]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_NAME);
 const cleanBody = (v) => v.replace(/\s+/g, ' ').trim().slice(0, MAX_BODY);
 
 const ago = (iso, now) => {
@@ -39,7 +44,8 @@ const explain = (error) => {
   if (m.includes('duplicate')) return 'You already sent that message.';
   if (m.includes('busy')) return 'The chat is busy right now. Try again in a minute.';
   if (m.includes('no_links')) return 'Links aren’t allowed in messages.';
-  if (m.includes('name_chars')) return 'Names can use letters, numbers, spaces, dots, dashes and underscores.';
+  if (m.includes('name_chars'))
+    return 'Names can use letters, numbers, spaces, dots, dashes and underscores.';
   return 'Couldn’t send your message. Try again.';
 };
 
@@ -47,11 +53,15 @@ const CommunityChat = ({ open, onClose }) => {
   const [messages, setMessages] = useState([]);
   const [count, setCount] = useState(null);
   const [name, setName] = useState(() => {
-    try { return cleanName(localStorage.getItem(NAME_KEY) || ''); } catch (e) { return ''; }
+    try {
+      return cleanName(localStorage.getItem(NAME_KEY) || '');
+    } catch (e) {
+      return '';
+    }
   });
   const [avatar, setAvatar] = useState(readAvatar);
   const [avatarDraft, setAvatarDraft] = useState(0);
-  const [nameDraft, setNameDraft] = useState('');  // the name is saved in this browser and can't be changed afterwards
+  const [nameDraft, setNameDraft] = useState(''); // the name is saved in this browser and can't be changed afterwards
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
@@ -60,10 +70,10 @@ const CommunityChat = ({ open, onClose }) => {
   const trap = useRef(null); // hidden field only bots fill in
   const listRef = useRef(null);
   const overlayRef = useRef(null);
-  const phone = useMedia('(max-width: 899px)');                       // small screens: Game and Chat become two tabs
-  const hasCursor = useMedia('(hover: hover) and (pointer: fine)');   // a mouse: clicking the empty space closes the chat
+  const phone = useMedia('(max-width: 899px)'); // small screens: Game and Chat become two tabs
+  const hasCursor = useMedia('(hover: hover) and (pointer: fine)'); // a mouse: clicking the empty space closes the chat
   const [tab, setTab] = useState('chat');
-  const [unread, setUnread] = useState(0);   // messages that arrived while you were on the game tab
+  const [unread, setUnread] = useState(0); // messages that arrived while you were on the game tab
   const [online, setOnline] = useState(0);
   const tabRef = useRef(tab);
   tabRef.current = tab;
@@ -79,7 +89,11 @@ const CommunityChat = ({ open, onClose }) => {
       .limit(SHOW_LAST);
     if (data) setMessages(data.slice().reverse());
     // Lifetime total (old messages are deleted automatically, the counter keeps going)
-    const { data: stats } = await chatClient.from('chat_stats').select('total').eq('id', 1).maybeSingle();
+    const { data: stats } = await chatClient
+      .from('chat_stats')
+      .select('total')
+      .eq('id', 1)
+      .maybeSingle();
     if (stats && stats.total != null) setCount(Number(stats.total));
   }, []);
 
@@ -88,13 +102,21 @@ const CommunityChat = ({ open, onClose }) => {
     load();
     const channel = chatClient
       .channel('community-chat')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, ({ new: row }) => {
-        setMessages((prev) => (prev.some((m) => m.id === row.id) ? prev : [...prev, row].slice(-SHOW_LAST)));
-        setCount((c) => (typeof c === 'number' ? c + 1 : c));
-        if (phoneRef.current && tabRef.current === 'game') setUnread((u) => u + 1);
-      })
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'messages' },
+        ({ new: row }) => {
+          setMessages((prev) =>
+            prev.some((m) => m.id === row.id) ? prev : [...prev, row].slice(-SHOW_LAST)
+          );
+          setCount((c) => (typeof c === 'number' ? c + 1 : c));
+          if (phoneRef.current && tabRef.current === 'game') setUnread((u) => u + 1);
+        }
+      )
       .subscribe();
-    return () => { chatClient.removeChannel(channel); };
+    return () => {
+      chatClient.removeChannel(channel);
+    };
   }, [load, open]);
 
   // Refresh the "5m ago" labels.
@@ -114,13 +136,19 @@ const CommunityChat = ({ open, onClose }) => {
   // and the scroll position is restored on close.
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
     window.addEventListener('keydown', onKey);
     const body = document.body;
     const scrollY = window.scrollY || window.pageYOffset || 0;
     const prev = {
-      overflow: body.style.overflow, position: body.style.position, top: body.style.top,
-      left: body.style.left, right: body.style.right, width: body.style.width,
+      overflow: body.style.overflow,
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
     };
     body.style.overflow = 'hidden';
     body.style.position = 'fixed';
@@ -179,74 +207,86 @@ const CommunityChat = ({ open, onClose }) => {
     const setVar = (k, v) => {
       if (last[k] === v) return; // only touch the DOM when something really changed
       last[k] = v;
-      if (v === null) el.style.removeProperty(k); else el.style.setProperty(k, v);
+      if (v === null) el.style.removeProperty(k);
+      else el.style.setProperty(k, v);
     };
     const mark = () => {
       const v = phoneRef.current && (kbOpen || focused) ? 'true' : 'false';
       if (el.dataset.typing !== v) el.dataset.typing = v;
     };
     const apply = () => {
-  raf = 0;
+      raf = 0;
 
-  const zoomed = vv.scale > 1.01;
+      const zoomed = vv.scale > 1.01;
 
-  const isTablet =
-    !phoneRef.current &&
-    window.matchMedia('(any-pointer: coarse)').matches;
+      const isTablet = !phoneRef.current && window.matchMedia('(any-pointer: coarse)').matches;
 
-  const kb = zoomed
-    ? 0
-    : Math.max(
-        0,
-        Math.round(
-          window.innerHeight - vv.height - vv.offsetTop
-        )
-      );
+      const kb = zoomed
+        ? 0
+        : Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
 
-  kbOpen = kb > 120;
+      kbOpen = kb > 120;
 
-  const typing = !zoomed && (kbOpen || focused);
+      const typing = !zoomed && (kbOpen || focused);
 
-  const top = typing
-    ? Math.max(0, Math.round(vv.offsetTop))
-    : 0;
+      const top = typing ? Math.max(0, Math.round(vv.offsetTop)) : 0;
 
-  // Tablet uses the actual visible viewport.
-  if (isTablet) {
-    setVar('--tablet-top', `${vv.offsetTop}px`);
-    setVar('--tablet-height', `${vv.height}px`);
-  } else {
-    setVar('--tablet-top', null);
-    setVar('--tablet-height', null);
-  }
+      // Tablet uses the actual visible viewport.
+      if (isTablet) {
+        setVar('--tablet-top', `${vv.offsetTop}px`);
+        setVar('--tablet-height', `${vv.height}px`);
+      } else {
+        setVar('--tablet-top', null);
+        setVar('--tablet-height', null);
+      }
 
-  setVar('--kb', `${kb}px`);
-  setVar('--vvt', `${top}px`);
-  setVar('--vvh', zoomed ? null : `${Math.round(vv.height)}px`);
+      setVar('--kb', `${kb}px`);
+      setVar('--vvt', `${top}px`);
+      setVar('--vvh', zoomed ? null : `${Math.round(vv.height)}px`);
 
-  mark();
+      mark();
 
-  const key = `${kb}|${top}|${typing}|${vv.height}`;
+      const key = `${kb}|${top}|${typing}|${vv.height}`;
 
-  if (key !== lastKey) {
-    lastKey = key;
-    pin();
-  }
-};
-  
-    const fit = () => { if (!raf) raf = requestAnimationFrame(apply); }; // at most one update per frame
+      if (key !== lastKey) {
+        lastKey = key;
+        pin();
+      }
+    };
+
+    const fit = () => {
+      if (!raf) raf = requestAnimationFrame(apply);
+    }; // at most one update per frame
     // The keyboard animates and the browser reports its final size late, so measure again as it settles.
     const settle = (resetScroll) => {
       timers.forEach(clearTimeout);
-      timers = [80, 300, 700].map((ms) => setTimeout(() => {
-        if (resetScroll && !focused && phoneRef.current) {
-  window.scrollTo(0, 0);
-} // undo the browser's leftover scroll after the keyboard closes
-        fit();
-      }, ms));
+      timers = [80, 300, 700].map((ms) =>
+        setTimeout(() => {
+          if (resetScroll && !focused && phoneRef.current) {
+            window.scrollTo(0, 0);
+          } // undo the browser's leftover scroll after the keyboard closes
+          fit();
+        }, ms)
+      );
     };
-    const onFocusIn = (e) => { if (e.target && e.target.tagName === 'INPUT') { focused = true; mark(); pin(); fit(); settle(false); } };
-    const onFocusOut = (e) => { if (!e.relatedTarget || e.relatedTarget.tagName !== 'INPUT') { focused = false; mark(); pin(); fit(); settle(true); } };
+    const onFocusIn = (e) => {
+      if (e.target && e.target.tagName === 'INPUT') {
+        focused = true;
+        mark();
+        pin();
+        fit();
+        settle(false);
+      }
+    };
+    const onFocusOut = (e) => {
+      if (!e.relatedTarget || e.relatedTarget.tagName !== 'INPUT') {
+        focused = false;
+        mark();
+        pin();
+        fit();
+        settle(true);
+      }
+    };
     apply();
     vv.addEventListener('resize', fit);
     vv.addEventListener('scroll', fit);
@@ -266,11 +306,17 @@ const CommunityChat = ({ open, onClose }) => {
 
   // Each time it opens on a phone: always start on the chat.
   useEffect(() => {
-    if (open) { setTab('chat'); setUnread(0); }
+    if (open) {
+      setTab('chat');
+      setUnread(0);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const showTab = (t) => { setTab(t); if (t === 'chat') setUnread(0); };
+  const showTab = (t) => {
+    setTab(t);
+    if (t === 'chat') setUnread(0);
+  };
 
   const saveName = (e) => {
     e.preventDefault();
@@ -279,7 +325,10 @@ const CommunityChat = ({ open, onClose }) => {
     setName(n);
     setAvatar(avatarDraft);
     setError('');
-    try { localStorage.setItem(NAME_KEY, n); localStorage.setItem(AVATAR_KEY, String(avatarDraft)); } catch (err) {}
+    try {
+      localStorage.setItem(NAME_KEY, n);
+      localStorage.setItem(AVATAR_KEY, String(avatarDraft));
+    } catch (err) {}
     window.dispatchEvent(new Event('community-identity')); // lets the sidebar update my avatar
   };
 
@@ -288,15 +337,24 @@ const CommunityChat = ({ open, onClose }) => {
     if (!chatClient || sending) return;
     const body = cleanBody(draft);
     if (!body) return;
-    if (trap.current && trap.current.value) { setDraft(''); return; } // bot: pretend it worked
+    if (trap.current && trap.current.value) {
+      setDraft('');
+      return;
+    } // bot: pretend it worked
     const wait = COOLDOWN_MS - (Date.now() - lastSent.current);
-    if (wait > 0) { setError(`Wait ${Math.ceil(wait / 1000)}s before sending again.`); return; }
+    if (wait > 0) {
+      setError(`Wait ${Math.ceil(wait / 1000)}s before sending again.`);
+      return;
+    }
 
     setSending(true);
     setError('');
     const { error: err } = await chatClient.from('messages').insert({ name, body, avatar });
     setSending(false);
-    if (err) { setError(explain(err)); return; }
+    if (err) {
+      setError(explain(err));
+      return;
+    }
     lastSent.current = Date.now();
     window.dispatchEvent(new CustomEvent('community-say', { detail: { text: body } })); // shows the bubble in the game
     setDraft('');
@@ -310,7 +368,9 @@ const CommunityChat = ({ open, onClose }) => {
       className={`chat-overlay${phone ? ' has-tabs' : ''}`}
       data-tab={phone ? tab : undefined}
       ref={overlayRef}
-      onMouseDown={(e) => { if (hasCursor && e.target === e.currentTarget) onClose(); }}
+      onMouseDown={(e) => {
+        if (hasCursor && e.target === e.currentTarget) onClose();
+      }}
     >
       <CommunityGame
         active={open}
@@ -323,34 +383,76 @@ const CommunityChat = ({ open, onClose }) => {
       />
       {phone && (
         <div className="chat-tabs" role="tablist" aria-label="Game or chat">
-          <button type="button" role="tab" aria-selected={tab === 'game'} className={`chat-tab${tab === 'game' ? ' on' : ''}`} onClick={() => showTab('game')}>game</button>
-          <button type="button" role="tab" aria-selected={tab === 'chat'} className={`chat-tab${tab === 'chat' ? ' on' : ''}`} onClick={() => showTab('chat')}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'game'}
+            className={`chat-tab${tab === 'game' ? ' on' : ''}`}
+            onClick={() => showTab('game')}
+          >
+            game
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'chat'}
+            className={`chat-tab${tab === 'chat' ? ' on' : ''}`}
+            onClick={() => showTab('chat')}
+          >
             chat{unread > 0 && <span className="chat-badge">{unread > 9 ? '9+' : unread}</span>}
           </button>
           <span className="chat-online">{online} online</span>
-          <button type="button" className="chat-exit" onClick={onClose} aria-label="Exit">exit ✕</button>
+          <button type="button" className="chat-exit" onClick={onClose} aria-label="Exit">
+            exit ✕
+          </button>
         </div>
       )}
-      <div className={`chat-wrap${phone && tab === 'game' ? ' is-away' : ''}`} role="dialog" aria-modal="true" aria-label="Community chat">
+      <div
+        className={`chat-wrap${phone && tab === 'game' ? ' is-away' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Community chat"
+      >
         <div className="chat-head">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
             <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
           </svg>
           <span>{typeof count === 'number' ? `${count} messages` : 'community chat'}</span>
-          <button type="button" className="chat-close" onClick={onClose} aria-label="Close chat">{hasCursor ? 'esc ✕' : 'exit ✕'}</button>
+          <button type="button" className="chat-close" onClick={onClose} aria-label="Close chat">
+            {hasCursor ? 'esc ✕' : 'exit ✕'}
+          </button>
         </div>
 
         {!chatClient ? (
-          <p className="chat-note">The chat isn’t set up yet. Add the two REACT_APP_CHAT_SUPABASE_ values to your .env file and restart the app.</p>
+          <p className="chat-note">
+            The chat isn’t set up yet. Add the two REACT_APP_CHAT_SUPABASE_ values to your .env file
+            and restart the app.
+          </p>
         ) : (
           <>
             <div className="chat-list" ref={listRef} aria-live="polite">
               {messages.length === 0 && <p className="chat-note">No messages yet. Say hi.</p>}
               {messages.map((m) => (
                 <div className="chat-msg" key={m.id}>
-                  <span className="chat-avatar"><Avatar id={m.avatar || 0} /></span>
+                  <span className="chat-avatar">
+                    <Avatar id={m.avatar || 0} />
+                  </span>
                   <div className="chat-main">
-                    <div className="chat-meta"><span className="chat-name">{m.name}</span><span className="chat-dot">·</span><span>{ago(m.created_at, now)}</span></div>
+                    <div className="chat-meta">
+                      <span className="chat-name">{m.name}</span>
+                      <span className="chat-dot">·</span>
+                      <span>{ago(m.created_at, now)}</span>
+                    </div>
                     <p className="chat-bubble">{m.body}</p>
                   </div>
                 </div>
@@ -387,12 +489,16 @@ const CommunityChat = ({ open, onClose }) => {
                     autoComplete="off"
                     autoFocus
                   />
-                  <button className="chat-send" type="submit" disabled={!cleanName(nameDraft)}>next ↵</button>
+                  <button className="chat-send" type="submit" disabled={!cleanName(nameDraft)}>
+                    next ↵
+                  </button>
                 </form>
               </>
             ) : (
               <>
-                <p className="chat-as">chatting as <strong>{name}</strong></p>
+                <p className="chat-as">
+                  chatting as <strong>{name}</strong>
+                </p>
                 <form className="chat-form" onSubmit={send}>
                   <input
                     className="chat-input"
@@ -404,12 +510,29 @@ const CommunityChat = ({ open, onClose }) => {
                     autoComplete="off"
                     autoFocus
                   />
-                  <input ref={trap} className="chat-trap" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
-                  <button className="chat-send" type="submit" disabled={sending || !cleanBody(draft)}>{sending ? 'sending…' : 'send ↵'}</button>
+                  <input
+                    ref={trap}
+                    className="chat-trap"
+                    name="website"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    aria-hidden="true"
+                  />
+                  <button
+                    className="chat-send"
+                    type="submit"
+                    disabled={sending || !cleanBody(draft)}
+                  >
+                    {sending ? 'sending…' : 'send ↵'}
+                  </button>
                 </form>
               </>
             )}
-            {error && <p className="chat-error" role="alert">{error}</p>}
+            {error && (
+              <p className="chat-error" role="alert">
+                {error}
+              </p>
+            )}
           </>
         )}
       </div>
