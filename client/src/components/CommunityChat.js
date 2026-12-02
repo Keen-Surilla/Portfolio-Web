@@ -186,28 +186,62 @@ const CommunityChat = ({ open, onClose }) => {
       if (el.dataset.typing !== v) el.dataset.typing = v;
     };
     const apply = () => {
-      raf = 0;
-      const zoomed = vv.scale > 1.01; // pinch-zoomed: leave the layout alone
-      const kb = zoomed ? 0 : Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-      kbOpen = kb > 120; // a small change is just the browser's address bar, not the keyboard
-      const typing = !zoomed && (kbOpen || focused);
-      const top = typing ? Math.max(0, Math.round(vv.offsetTop)) : 0; // never keep a leftover offset once typing is over
-      setVar('--kb', `${kb}px`);
-      setVar('--vvt', `${top}px`);
-      setVar('--vvh', zoomed ? null : `${Math.round(vv.height)}px`);
-      mark();
-      const key = `${kb}|${top}|${typing}`;
-      if (key !== lastKey) { // only re-pin to the newest message when the layout really changed
-        lastKey = key;
-        pin();
-      }
-    };
+  raf = 0;
+
+  const zoomed = vv.scale > 1.01;
+
+  const isTablet =
+    !phoneRef.current &&
+    window.matchMedia('(any-pointer: coarse)').matches;
+
+  const kb = zoomed
+    ? 0
+    : Math.max(
+        0,
+        Math.round(
+          window.innerHeight - vv.height - vv.offsetTop
+        )
+      );
+
+  kbOpen = kb > 120;
+
+  const typing = !zoomed && (kbOpen || focused);
+
+  const top = typing
+    ? Math.max(0, Math.round(vv.offsetTop))
+    : 0;
+
+  // Tablet uses the actual visible viewport.
+  if (isTablet) {
+    setVar('--tablet-top', `${vv.offsetTop}px`);
+    setVar('--tablet-height', `${vv.height}px`);
+  } else {
+    setVar('--tablet-top', null);
+    setVar('--tablet-height', null);
+  }
+
+  setVar('--kb', `${kb}px`);
+  setVar('--vvt', `${top}px`);
+  setVar('--vvh', zoomed ? null : `${Math.round(vv.height)}px`);
+
+  mark();
+
+  const key = `${kb}|${top}|${typing}|${vv.height}`;
+
+  if (key !== lastKey) {
+    lastKey = key;
+    pin();
+  }
+};
+  
     const fit = () => { if (!raf) raf = requestAnimationFrame(apply); }; // at most one update per frame
     // The keyboard animates and the browser reports its final size late, so measure again as it settles.
     const settle = (resetScroll) => {
       timers.forEach(clearTimeout);
       timers = [80, 300, 700].map((ms) => setTimeout(() => {
-        if (resetScroll && !focused) window.scrollTo(0, 0); // undo the browser's leftover scroll after the keyboard closes
+        if (resetScroll && !focused && phoneRef.current) {
+  window.scrollTo(0, 0);
+} // undo the browser's leftover scroll after the keyboard closes
         fit();
       }, ms));
     };
@@ -226,7 +260,7 @@ const CommunityChat = ({ open, onClose }) => {
       vv.removeEventListener('scroll', fit);
       el.removeEventListener('focusin', onFocusIn);
       el.removeEventListener('focusout', onFocusOut);
-      delete el.dataset.typing;
+      delete el.dataset.tabletKeyboard;
     };
   }, [open]);
 
