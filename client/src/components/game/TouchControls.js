@@ -50,12 +50,23 @@ export const Joystick = ({ onMove, onEnd }) => {
 export const ActBtn = ({ cls, label, aria, onPress }) => {
   const [down, setDown] = useState(false);
   const up = () => setDown(false);
+  const lastPress = useRef(-Infinity);
+  const press = (e) => {
+    if (performance.now() - lastPress.current < 80) return;
+    lastPress.current = performance.now();
+    setDown(true);
+    onPress(e);
+  };
   return (
     <button
       type="button"
       className={`gm-btn ${cls}${down ? ' down' : ''}`}
       aria-label={aria}
-      onPointerDown={(e) => { setDown(true); onPress(e); }}
+      onPointerDown={(e) => { if (e.pointerType !== 'touch') press(e); }}
+      onTouchStart={press}
+      onTouchEnd={up}
+      onTouchCancel={up}
+      onClick={(e) => { if (e.detail === 0) { press(e); up(); } }}
       onPointerUp={up}
       onPointerCancel={up}
       onPointerLeave={up}

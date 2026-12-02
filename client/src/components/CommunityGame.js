@@ -94,7 +94,7 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
     };
     const stop = (e) => {
       const el = e.target;
-      if (el && el.closest && el.closest('.gm-ui, .game-canvas')) e.preventDefault();
+      if (el && el.closest && el.closest('.game-canvas')) e.preventDefault();
     };
     document.addEventListener('selectionchange', clear);
     document.addEventListener('touchstart', stop, { passive: false });
@@ -240,19 +240,21 @@ const CommunityGame = ({ active, name, avatar, onClose, compact = false, hidden 
       {coarse && !hidden && (
         <div
           className={`gm-ui gm-controls ${compact ? 'is-dock' : 'is-under'}`}
-          style={compact ? undefined : { top: Math.min(layout.top + layout.h + 14, window.innerHeight - 160), right: layout.right, width: layout.w }}
+          style={compact ? undefined : { top: Math.min(layout.top + layout.h + 14, window.innerHeight - (mapId === 'hall' ? 210 : 160)), right: layout.right, width: layout.w }}
           onContextMenu={(e) => e.preventDefault()}
         >
           <Joystick onMove={stickMove} onEnd={stickEnd} />
+          <div className="gm-action-stack">
+          {mapId === 'hall' && <div className="gm-grapple-actions">
+            <ActBtn cls="gm-grab" label="GRAB" aria="Grab nearby player" onPress={tap('wantGrab')} />
+            <ActBtn cls="gm-throw" label="THROW" aria="Throw carried player" onPress={tap('wantThrow')} />
+          </div>}
           <div className="gm-acts">
             <ActBtn cls="gm-choke" label="ULT" aria="Choke ultimate" onPress={tap('wantChoke')} />
             <ActBtn cls="gm-jump" label="JUMP" aria="Jump" onPress={tap('wantJump')} />
             <ActBtn cls="gm-hit" label="HIT" aria="Interact with portal or attack" onPress={tap('wantSlam')} />
           </div>
-          {mapId === 'hall' && <div className="gm-grapple-actions" style={{ display: 'flex', gap: 6, flexDirection: 'column', pointerEvents: 'auto' }}>
-            <ActBtn cls="gm-grab" label="GRAB" aria="Grab nearby player" onPress={tap('wantGrab')} />
-            <ActBtn cls="gm-throw" label="THROW" aria="Throw carried player" onPress={tap('wantThrow')} />
-          </div>}
+          </div>
         </div>
       )}
       {showHint && !hidden && (

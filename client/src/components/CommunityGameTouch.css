@@ -89,3 +89,9 @@
   .gm-stick { width: 112px; height: 112px; }
   .gm-acts { width: 140px; }
 }
+
+/* Keep grapple controls inside the touch control layout. */
+.gm-action-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex: none; pointer-events: none; }
+.gm-action-stack .gm-btn { pointer-events: auto; touch-action: none; }
+.gm-action-stack .gm-grapple-actions { position: static; pointer-events: none; }
+.gm-controls.is-under { align-items: flex-end; }
