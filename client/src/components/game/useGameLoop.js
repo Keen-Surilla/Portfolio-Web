@@ -1,4 +1,3 @@
-import { stepGrapple, grappleBusy, grapplePose, grappleAir } from './grapple';
 import { useEffect } from 'react';
 import { drawBanner, drawRunLines, makeArt, renderWorld } from '../../utils/gameArt';
 import { avatarSvg } from '../avatars';
@@ -11,6 +10,7 @@ import { measure, roundRect, wrap } from './canvasUtils';
 import { CHOKE_CD, FEAST, FREEZE_MS, isUlt, JUMP_H, JUMP_MS, NEAR, PUNCH_CD, SEND_MS, SLAM_CD, SPEED, SPEED_RUN, VCOLS, VROWS, WALL, WCOLS, WROWS } from './constants';
 import { spurt } from './effects';
 import { beginFight, fightPose, JAB_N, jabAt } from './fights';
+import { grappleAir, grappleBusy, grapplePose, stepGrapple } from './grapple';
 import { clamp, ease, seedOf } from './helpers';
 import { MAPS, portalNear } from './maps';
 import { hitMonster, stepMonsters } from './monsters';
@@ -156,7 +156,8 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
 
         let dy = (w.keys.has('down') ? 1 : 0) - (w.keys.has('up') ? 1 : 0);
 
-        const frameX = me.x, frameY = me.y;
+        const frameX = me.x,
+          frameY = me.y;
         const grab = stepGrapple(w, t, dt, dx, dy);
         const locked = grab.locked || w.transitioning || w.slams.some((q) => q.a === w.id || q.v === w.id);
 
@@ -177,7 +178,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
         }
 
         const running = w.keys.has('run');
-        const speed = grab.carrying ? SPEED * .75 : running ? SPEED_RUN : SPEED;
+        const speed = grab.carrying ? SPEED * 0.75 : running ? SPEED_RUN : SPEED;
 
         const px = me.x;
         const py = me.y;
@@ -199,9 +200,9 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
         const moved = me.x !== px || me.y !== py;
 
         w.meMoving = moved;
-        w.netVx = dt > 0 ? (me.x-frameX)/dt : 0;
-        w.netVy = dt > 0 ? (me.y-frameY)/dt : 0;
-        const netMoving = Math.hypot(w.netVx,w.netVy) > .02;
+        w.netVx = dt > 0 ? (me.x - frameX) / dt : 0;
+        w.netVy = dt > 0 ? (me.y - frameY) / dt : 0;
+        const netMoving = Math.hypot(w.netVx, w.netVy) > 0.02;
 
         if (moved) {
           w.stuck = false;
@@ -225,7 +226,12 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
         }
 
         // Broadcast player position
-        if (w.channel && w.subscribed && t - w.lastSent > (grappleBusy(w,w.id) ? 65 : Math.min(SEND_MS, 90)) && (grappleBusy(w, w.id) || netMoving !== w.sentMoving || Math.abs(me.x - (w.sent.x ?? -9)) > 0.01 || Math.abs(me.y - (w.sent.y ?? -9)) > 0.01)) {
+        if (
+          w.channel &&
+          w.subscribed &&
+          t - w.lastSent > (grappleBusy(w, w.id) ? 65 : Math.min(SEND_MS, 90)) &&
+          (grappleBusy(w, w.id) || netMoving !== w.sentMoving || Math.abs(me.x - (w.sent.x ?? -9)) > 0.01 || Math.abs(me.y - (w.sent.y ?? -9)) > 0.01)
+        ) {
           w.lastSent = t;
           w.sentMoving = netMoving;
 
@@ -243,7 +249,8 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
               y: +(me.y / WROWS).toFixed(4),
               r: running && moved ? 1 : 0,
               air: grappleAir(w),
-              vx: w.netVx, vy: w.netVy,
+              vx: w.netVx,
+              vy: w.netVy,
             },
           });
         }
@@ -407,21 +414,21 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
 
       w.others.forEach((p) => {
         if (p.grappleAir) {
-          const a = p.airVisual || (p.airVisual = {...p.grappleAir});
+          const a = p.airVisual || (p.airVisual = { ...p.grappleAir });
           const blend = 1 - Math.exp(-18 * dt);
-          const elapsed = Math.min(.12, Math.max(0,(t-(p.posAt || t))/1000));
+          const elapsed = Math.min(0.12, Math.max(0, (t - (p.posAt || t)) / 1000));
           const travel = p.grappleAir.rest ? 0 : elapsed;
-          const targetZ = Math.max(0,p.grappleAir.z + (p.grappleAir.vz || 0)*travel - 9*travel*travel);
+          const targetZ = Math.max(0, p.grappleAir.z + (p.grappleAir.vz || 0) * travel - 9 * travel * travel);
           a.z += (targetZ - a.z) * blend;
           a.age += (p.grappleAir.age + travel - a.age) * blend;
           a.rest = p.grappleAir.rest;
         } else if (p.airVisual) {
           p.airVisual.z *= Math.exp(-20 * dt);
-          if (p.airVisual.z < .015) p.airVisual = null;
+          if (p.airVisual.z < 0.015) p.airVisual = null;
         }
-        const lead = Math.min(.10, Math.max(0,(t-(p.posAt || t))/1000));
-        const targetX = Math.max(0,Math.min(1,p.tx + (p.vx || 0)*lead/WCOLS));
-        const targetY = Math.max(0,Math.min(1,p.ty + (p.vy || 0)*lead/WROWS));
+        const lead = Math.min(0.1, Math.max(0, (t - (p.posAt || t)) / 1000));
+        const targetX = Math.max(0, Math.min(1, p.tx + ((p.vx || 0) * lead) / WCOLS));
+        const targetY = Math.max(0, Math.min(1, p.ty + ((p.vy || 0) * lead) / WROWS));
         const dx = (targetX - p.x) * WCOLS;
         const dy = (targetY - p.y) * WROWS;
 
@@ -805,7 +812,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
         }
 
         return mkPerson(id, p.x * WCOLS, p.y * WROWS, p.jumpAt || -1e9, {
-          moving: Math.hypot(p.vx || 0, p.vy || 0) > .05 || Math.hypot(ddx,ddy) > .03,
+          moving: Math.hypot(p.vx || 0, p.vy || 0) > 0.05 || Math.hypot(ddx, ddy) > 0.03,
 
           run: !!p.run,
           dir: p.dir,
@@ -1069,7 +1076,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
       ctx.globalCompositeOperation = 'source-over';
 
       // Chat bubbles
-      ctx.font = `${Math.round(10 * Math.max(0.9, k))}px ` + '"Geist Mono", ui-monospace, monospace';
+      ctx.font = `${Math.round(10 * Math.max(0.9, k))}px "Geist Mono", ui-monospace, monospace`;
 
       people.forEach((p) => {
         const s = w.say.get(p.id);
@@ -1125,7 +1132,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
         if (p && p.x > rx && p.x < rx + rw && p.y > ry && p.y < ry + rh) {
           const label = t - w.lastChoke > CHOKE_CD ? '[E] ATTACK · [Q] ULT' : '[E] ATTACK';
 
-          ctx.font = `${Math.round(10 * Math.max(0.9, k))}px ` + '"Geist Mono", ui-monospace, monospace';
+          ctx.font = `${Math.round(10 * Math.max(0.9, k))}px "Geist Mono", ui-monospace, monospace`;
 
           const pw = ctx.measureText(label).width + 16;
 
@@ -1155,7 +1162,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
 
         const label = wait <= 0 ? 'ULT [Q] READY' : `ULT ${Math.ceil(wait / 1000)}s`;
 
-        ctx.font = `${Math.round(10 * Math.max(0.9, k))}px ` + '"Geist Mono", ui-monospace, monospace';
+        ctx.font = `${Math.round(10 * Math.max(0.9, k))}px "Geist Mono", ui-monospace, monospace`;
 
         const lw = ctx.measureText(label).width + 14;
 
@@ -1189,7 +1196,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
           if (mx > rx && mx < rx + rw && my > ry && my < ry + rh) {
             const label = '[E] HIT';
 
-            ctx.font = `${Math.round(10 * Math.max(0.9, k))}px ` + '"Geist Mono", ui-monospace, monospace';
+            ctx.font = `${Math.round(10 * Math.max(0.9, k))}px "Geist Mono", ui-monospace, monospace`;
 
             const pw = ctx.measureText(label).width + 16;
 
@@ -1215,7 +1222,7 @@ export default function useGameLoop({ active, compact, coarse, canvasRef, world,
 
         const kl = `SLAIN ${w.kills}`;
 
-        ctx.font = `${Math.round(10 * Math.max(0.9, k))}px ` + '"Geist Mono", ui-monospace, monospace';
+        ctx.font = `${Math.round(10 * Math.max(0.9, k))}px "Geist Mono", ui-monospace, monospace`;
 
         const kw = ctx.measureText(kl).width + 14;
 
