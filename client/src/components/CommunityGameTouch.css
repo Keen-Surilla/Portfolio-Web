@@ -68,3 +68,24 @@
   .gm-jump { width: 54px; height: 54px; }
   .gm-choke { width: 46px; height: 46px; right: 12px; }
 }
+
+/* Grapple controls: keep both buttons in the flex row, not absolute. */
+.gm-grapple-actions {
+  display: flex; gap: 8px; align-items: center; justify-content: flex-end;
+  pointer-events: auto;
+}
+.gm-grapple-actions .gm-btn {
+  position: relative; inset: auto; flex: 0 0 auto;
+  width: 56px; height: 56px; box-sizing: border-box;
+  font-size: 0.62rem; letter-spacing: 0.02em;
+}
+.gm-grab { border-color: #65a995; }
+.gm-throw { border-color: #d5a064; }
+@media (max-height: 460px), (max-width: 360px) {
+  .gm-grapple-actions .gm-btn { width: 48px; height: 48px; }
+}
+@media (max-width: 360px) {
+  .gm-controls.is-dock { padding-left: max(8px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
+  .gm-stick { width: 112px; height: 112px; }
+  .gm-acts { width: 140px; }
+}
